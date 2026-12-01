@@ -6,6 +6,7 @@ export const uid = () => crypto.randomUUID();
 export const TAOBAO_TEMPLATE_FORMAT = '淘宝运营模板 v4';
 export const isTaobaoProduct = (p: Product) => p.templateFormat === TAOBAO_TEMPLATE_FORMAT;
 export const LOCAL_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+export const MAIN_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
 export const imageSizeText = (bytes: number) =>
   Number.isFinite(bytes) && bytes >= 0 ? `${(bytes / 1024 / 1024).toFixed(2)} MB` : '大小未读取';
 export function imageProblems(a: Asset, kind: string, taobao = false): string[] {
@@ -24,7 +25,7 @@ export function imageProblems(a: Asset, kind: string, taobao = false): string[] 
   if (a.format !== undefined && !['png', 'jpg'].includes(a.format))
     out.push(`${a.name}：只支持 PNG 或 JPEG 图片`);
   if (kind === 'main') {
-    if (Number.isSafeInteger(a.bytes) && a.bytes >= 3 * 1024 * 1024)
+    if (Number.isSafeInteger(a.bytes) && a.bytes >= MAIN_IMAGE_MAX_BYTES)
       out.push(`${a.name}：${imageSizeText(a.bytes)}，主图须小于 3MB`);
     if (
       a.width <= 480 ||

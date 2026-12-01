@@ -587,7 +587,11 @@ export async function saveImage(file: string, assetsDir: string): Promise<Asset>
     assetsDir,
   );
 }
-async function saveImageBytes(raw: Buffer, name: string, assetsDir?: string): Promise<Asset> {
+export async function saveImageBytes(
+  raw: Buffer,
+  name: string,
+  assetsDir?: string,
+): Promise<Asset> {
   if (raw.length > LOCAL_IMAGE_MAX_BYTES) throw new Error(`${name}：超过本机单张读取上限 20MB`);
   let size: ReturnType<typeof imageSize>;
   try {

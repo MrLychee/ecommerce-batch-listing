@@ -164,6 +164,7 @@ test('list requires confirmed sale state, unique IDs, recognized pagination and 
     ],
   };
   assert.equal(parseSalePage(raw).goods[0].goodsId, '00101');
+  assert.equal(parseSalePage(raw).goods[0].editUrl, undefined);
   assert.throws(() => parseSalePage({ ...raw, active: false }), /在售/);
   assert.throws(() => parseSalePage({ ...raw, paginationKnown: false }), /分页/);
   assert.throws(() => parseSalePage({ ...raw, goods: [...raw.goods, ...raw.goods] }), /唯一/);

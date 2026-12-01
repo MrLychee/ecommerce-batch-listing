@@ -151,10 +151,11 @@ test('单页可以用准确的在售总数确认，只有 99+ 或行数不符时
 });
 
 test('编辑新标签页必须匹配来源和商品编号，普通 ID: 行能找到编辑入口', async () => {
-  for (const url of [
-    'https://mms.pinduoduo.com/goods/goods_add/index?goods_id=001234',
-    'https://mms.pinduoduo.com/goods/goods_add/index?goods_id=999999',
-    'https://evil.example/goods/goods_add/index?goods_id=001234',
+  for (const [url, matches] of [
+    ['https://mms.pinduoduo.com/goods/goods_add/index?id=1002&goods_id=001234', true],
+    ['https://mms.pinduoduo.com/goods/goods_add/index?goods_id=001234', false],
+    ['https://mms.pinduoduo.com/goods/goods_add/index?id=1002&goods_id=999999', false],
+    ['https://evil.example/goods/goods_add/index?id=1002&goods_id=001234', false],
   ]) {
     const c = new ShopCollector(
       '',
@@ -198,10 +199,43 @@ test('编辑新标签页必须匹配来源和商品编号，普通 ID: 行能找
       },
     };
     const run = () => c.openGoods({ goodsId: '001234', title: '标题' });
-    if (url.includes('evil') || url.includes('999999')) await assert.rejects(run(), /核对商品编号/);
-    else await run();
+    if (matches) await run();
+    else await assert.rejects(run(), /核对商品编号/);
     assert(calls.some(([action, selector]) => action === 'click' && selector === '@edit'));
     assert.equal(calls.filter(([action]) => action === 'navigate').length, 1);
+  }
+});
+
+test('重试时复用已打开的对应编辑页，或使用列表刷新后才出现的完整编辑链接', async () => {
+  const list = 'https://mms.pinduoduo.com/goods/goods_list';
+  const editor = 'https://mms.pinduoduo.com/goods/goods_add/index?id=1002&goods_id=001234';
+  const goods = { goodsId: '001234', title: '示例商品' };
+  for (const [currentUrl, expectedNavigation] of [
+    [editor, []],
+    [list, [list + '?msfrom=mms_sidenav', editor]],
+    [editor.replace('001234', '999999'), [list + '?msfrom=mms_sidenav', editor]],
+  ]) {
+    const c = new ShopCollector(
+      '',
+      '',
+      async () => '',
+      () => {},
+      () => true,
+    );
+    const navigated = [];
+    c.bridge = {
+      eval: async () => currentUrl,
+      navigate: async (url) => navigated.push(url),
+    };
+    c.selectSaleList = async () => {};
+    c.salePage = async () => ({
+      ready: true,
+      active: true,
+      paginationKnown: true,
+      goods: [{ ...goods, editUrl: editor }],
+    });
+    await c.openGoods(goods);
+    assert.deepEqual(navigated, expectedNavigation);
   }
 });
 

@@ -13,15 +13,26 @@ import {
   type SkuTable,
 } from './platforms/pdd-page-scripts';
 import { exportProductWorkbook } from './workbook-export';
-import { saveImage } from './importer';
+import { saveImageBytes } from './importer';
 import { ExecutionError } from './execution';
-import { newProduct } from '../src/domain';
+import { LOCAL_IMAGE_MAX_BYTES, MAIN_IMAGE_MAX_BYTES, newProduct } from '../src/domain';
 import { auditImages } from '../src/product-checks';
 import { normalizePlatform } from '../src/platforms';
-import type { CollectionState, Product, Shop, ShopGoods } from '../src/types';
+import type { Asset, CollectionState, Product, Shop, ShopGoods } from '../src/types';
 
 const ORIGIN = 'https://mms.pinduoduo.com';
 const LIST = `${ORIGIN}/goods/goods_list?msfrom=mms_sidenav`;
+const goodsAddEditor = /^\/goods\/goods_add\/index\/?$/;
+function matchesEditor(url: URL, goodsId: string): boolean {
+  return (
+    url.origin === ORIGIN &&
+    !url.username &&
+    !url.password &&
+    url.pathname.startsWith('/goods/') &&
+    url.searchParams.get('goods_id') === goodsId &&
+    (!goodsAddEditor.test(url.pathname) || /^\d+$/.test(url.searchParams.get('id') || ''))
+  );
+}
 const saleLabel = /^(?:在售(?:中|商品)?|出售中)(?:[(（]?\d+(?:[,，]\d{3})*\+?[)）]?)?$/;
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 70);
 export function imageUrl(value: string): string {
@@ -116,7 +127,7 @@ export function readSalePage() {
       return {
         goodsId,
         title,
-        editUrl,
+        editUrl: linkedId ? editUrl : undefined,
         thumbnail: img?.currentSrc || img?.src || '',
         price: text(column(/拼单价|价格/)),
         rowText: text(r).slice(0, 1000),
@@ -218,7 +229,8 @@ export function parseSalePage(raw: unknown): { goods: ShopGoods[]; hasNext: bool
         !u.pathname.startsWith('/goods/')
       )
         throw Error('商品编辑地址与商品编号不一致');
-      editUrl = u.href;
+      // PDD's goods_add editor needs the draft ID supplied by the merchant list.
+      if (matchesEditor(u, g.goodsId)) editUrl = u.href;
     }
     let thumbnail = '';
     try {
@@ -483,6 +495,44 @@ export function productFromPage(
   return { product: p, warnings };
 }
 
+export async function fitPddExportMainImage(asset: Asset, directory: string): Promise<Asset> {
+  const { width, height } = asset;
+  if (
+    asset.bytes < MAIN_IMAGE_MAX_BYTES ||
+    width <= 480 ||
+    height <= 480 ||
+    (width !== height && width * 4 !== height * 3) ||
+    width * height > 32_000_000
+  )
+    return asset;
+
+  // Decode only bounded, already identified JPEG/PNG images in the Electron main process.
+  const { nativeImage } = await import('electron');
+  const original = nativeImage.createFromBuffer(await fs.readFile(path.join(directory, asset.id)));
+  const decoded = original.getSize();
+  if (original.isEmpty() || decoded.width !== width || decoded.height !== height) return asset;
+  const step = width === height ? 1 : 3;
+  const minWidth = (Math.floor(480 / step) + 1) * step;
+  let target = width;
+  while (true) {
+    const image =
+      target === width
+        ? original
+        : original.resize({ width: target, height: (target * height) / width, quality: 'best' });
+    // Keep PNG transparency. For photographs try JPEG quality before reducing resolution.
+    const bytes = asset.format === 'png' ? image.toPNG() : image.toJPEG(88);
+    if (bytes.length && bytes.length < MAIN_IMAGE_MAX_BYTES)
+      return saveImageBytes(bytes, asset.name, directory);
+    if (asset.format === 'jpg') {
+      const smaller = image.toJPEG(72);
+      if (smaller.length && smaller.length < MAIN_IMAGE_MAX_BYTES)
+        return saveImageBytes(smaller, asset.name, directory);
+    }
+    if (target === minWidth) return asset;
+    target = Math.max(minWidth, Math.floor((target * 0.75) / step) * step);
+  }
+}
+
 export class ShopCollector {
   state: CollectionState = {
     shopId: '',
@@ -664,6 +714,8 @@ export class ShopCollector {
   }
   private async openGoods(g: ShopGoods) {
     this.guard();
+    const currentUrl = new URL(await this.bridge.eval<string>('location.href'));
+    if (goodsAddEditor.test(currentUrl.pathname) && matchesEditor(currentUrl, g.goodsId)) return;
     if (g.editUrl) {
       await this.bridge.navigate(g.editUrl);
       return;
@@ -674,6 +726,11 @@ export class ShopCollector {
     let previous: string | undefined;
     for (let page = 0; page < 250; page++) {
       const current = parseSalePage(await this.salePage(previous));
+      const linked = current.goods.find((item) => item.goodsId === g.goodsId)?.editUrl;
+      if (linked) {
+        await this.bridge.navigate(linked);
+        return;
+      }
       const snapshot = await this.bridge.snapshot();
       const rows = flatten(snapshot.tree).filter(
         (n) =>
@@ -696,14 +753,8 @@ export class ShopCollector {
         await this.bridge.wait(
           async () => {
             this.guard();
-            const matches = (value: string) => {
-              const url = new URL(value);
-              return (
-                url.origin === ORIGIN &&
-                url.pathname.startsWith('/goods/') &&
-                url.searchParams.get('goods_id') === g.goodsId
-              );
-            };
+            const matches = (value: string) =>
+              URL.canParse(value) && matchesEditor(new URL(value), g.goodsId);
             if (matches(await this.bridge.eval<string>('location.href'))) return true;
             try {
               const tab = await this.bridge.call<{ url: string }>('find_tab', {
@@ -748,7 +799,7 @@ export class ShopCollector {
       return typeof d.body === 'string' ? JSON.parse(d.body) : d.body;
     }
   }
-  private async download(url: string, file: string) {
+  private async download(url: string) {
     this.guard();
     const signal = AbortSignal.any([this.controller!.signal, AbortSignal.timeout(20000)]);
     let target = imageUrl(url),
@@ -762,7 +813,7 @@ export class ShopCollector {
       target = imageUrl(new URL(location, target).href);
     }
     if (!res?.ok || !res.body) throw Error(`图片下载未完成（${res?.status || '无响应'}）`);
-    if (Number(res.headers.get('content-length') || 0) > 20 * 1024 * 1024) {
+    if (Number(res.headers.get('content-length') || 0) > LOCAL_IMAGE_MAX_BYTES) {
       await res.body.cancel();
       throw Error('图片超过 20MB 本机读取上限');
     }
@@ -771,13 +822,13 @@ export class ShopCollector {
     for await (const chunk of res.body as any) {
       this.guard();
       size += chunk.length;
-      if (size > 20 * 1024 * 1024) {
+      if (size > LOCAL_IMAGE_MAX_BYTES) {
         await res.body.cancel().catch(() => {});
         throw Error('图片超过 20MB 本机读取上限');
       }
       chunks.push(chunk);
     }
-    await fs.writeFile(file, Buffer.concat(chunks), { mode: 0o600 });
+    return Buffer.concat(chunks);
   }
   private async readGoods(g: ShopGoods, temporary: string) {
     await new PddLogin(
@@ -790,8 +841,7 @@ export class ShopCollector {
       await this.openGoods(g);
       const editor = await this.bridge.eval<string>('location.href');
       const url = new URL(editor);
-      if (url.origin !== ORIGIN || url.searchParams.get('goods_id') !== g.goodsId)
-        throw Error('商品编辑页编号与所选商品不一致，已停止读取');
+      if (!matchesEditor(url, g.goodsId)) throw Error('商品编辑页编号与所选商品不一致，已停止读取');
       // Capture this editor's own response, including when its tab was opened
       // by PDD rather than through our session's navigate command.
       await this.bridge.call('network', { cmd: 'start' });
@@ -824,21 +874,37 @@ export class ShopCollector {
         await this.capturedCommit(facts),
       );
       p.source = `拼多多采集：${this.shop!.name}；商品ID ${g.goodsId}；北京时间 ${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}`;
-      const downloaded = new Map<string, Awaited<ReturnType<typeof saveImage>>>();
+      const downloaded = new Map<string, Asset>();
+      const mainCopies = new Map<string, Asset>();
+      const embedded = new Set<string>();
       let imageBytes = 0;
-      const attach = async (url: string, name: string) => {
+      const attach = async (url: string, stem: string, main = false) => {
         const validated = imageUrl(url);
         let asset = downloaded.get(validated);
         if (!asset) {
-          const file = path.join(temporary, randomUUID());
-          await this.download(validated, file);
-          asset = await saveImage(file, temporary);
-          await fs.rm(file);
+          asset = await saveImageBytes(await this.download(validated), stem, temporary);
+          downloaded.set(validated, asset);
+        }
+        if (main && asset.bytes >= MAIN_IMAGE_MAX_BYTES) {
+          let copy = mainCopies.get(asset.id);
+          if (!copy) {
+            copy = await fitPddExportMainImage(asset, temporary);
+            mainCopies.set(asset.id, copy);
+            warnings.push(
+              copy.id === asset.id
+                ? `第 ${p.main.length + 1} 张轮播图保留原图，使用前请核对尺寸并压缩至 3MB 以下`
+                : `第 ${p.main.length + 1} 张轮播图已压缩至 3MB 以下`,
+            );
+          }
+          asset = copy;
+        }
+        if (!embedded.has(asset.id)) {
+          embedded.add(asset.id);
           imageBytes += asset.bytes;
           if (imageBytes > 75 * 1024 * 1024)
             throw Error('此商品图片总大小超过当前 Excel 的 75MB 上限');
-          downloaded.set(validated, asset);
         }
+        const name = `${stem}.${asset.format}`;
         p.images[name] = { ...asset, name };
         return name;
       };
@@ -850,13 +916,13 @@ export class ShopCollector {
           this.update({
             message: `正在下载“${g.title}”的${kind === 'main' ? '轮播图' : '详情图'} ${i + 1}/${urls.length}`,
           });
-          p[kind].push(await attach(url, `${kind}-${i + 1}.png`));
+          p[kind].push(await attach(url, `${kind}-${i + 1}`, kind === 'main'));
         }
       if (facts.skuImages.length && facts.skuImages.length !== p.skus.length)
         warnings.push('规格图行数未能与规格对应，未自动分配规格图');
       else
         for (const [i, url] of facts.skuImages.entries())
-          if (url) p.skus[i].image = await attach(url, `sku-${i + 1}.png`);
+          if (url) p.skus[i].image = await attach(url, `sku-${i + 1}`);
       const imageIssues = auditImages(p);
       if (imageIssues.length)
         throw Error(`图片未能完整归属本商品，未导出：${imageIssues.slice(0, 3).join('；')}`);

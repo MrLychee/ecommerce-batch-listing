@@ -90,6 +90,63 @@ function source() {
   const remote = { main: ['https://img.pddpic.com/main.png'], detail: [] };
   return { goods, facts, table, commit, remote };
 }
+test('在同一商品标签内刷新，等待新文档和当前草稿的库存响应后才下载图片', async () => {
+  const { goods, facts, table, remote, commit } = source();
+  const collector = new ShopCollector(
+    '',
+    '',
+    async () => '',
+    () => {},
+    () => true,
+  );
+  collector.shop = { name: '测试店铺', account: '测试账号' };
+  collector.openGoods = async () => {};
+  const steps = [];
+  let timeOrigin = 10;
+  let polls = 0;
+  collector.bridge.eval = async (code) => {
+    if (code.includes('readProductFacts')) {
+      assert.match(code, /performance\.timeOrigin !== 10/);
+      assert.ok(code.includes(JSON.stringify(facts.url)));
+      return timeOrigin++ > 10 && facts;
+    }
+    if (code.includes('timeOrigin')) return { url: facts.url, timeOrigin };
+    if (code.includes('readSkuTable')) return table;
+    if (code.includes('readRemoteImages')) return remote;
+    if (code.includes('readSavedSettings')) return {};
+    return {
+      trusted: true,
+      signedIn: true,
+      names: ['测试店铺'],
+      loginPage: false,
+      structure: { logoutDomPresent: true },
+    };
+  };
+  collector.bridge.call = async (action, args) => {
+    steps.push(args.cmd || args.method);
+    if (action === 'network' && args.cmd === 'list') {
+      return {
+        requests: [
+          {
+            requestId: 'test',
+            url: 'https://mms.pinduoduo.com/glide/v2/mms/query/commit/detail',
+            status: 200,
+            completed: ++polls === 2,
+          },
+        ],
+      };
+    }
+    if (action === 'network' && args.cmd === 'detail')
+      return { requestBody: { goods_commit_id: 201 }, body: commit };
+  };
+  collector.download = async () => {
+    throw Error('已到图片下载');
+  };
+  await assert.rejects(collector.readGoods(goods, ''), /已到图片下载/);
+  assert.deepEqual(steps, ['start', 'Page.reload', 'list', 'list', 'detail', 'stop']);
+  assert.equal(timeOrigin, 12);
+});
+
 test('collection matches SKU combinations independently of response order and preserves actual zero/positive quantities', () => {
   const s = source();
   const { product: p } = productFromPage(s.goods, s.facts, s.table, {}, s.remote, s.commit);

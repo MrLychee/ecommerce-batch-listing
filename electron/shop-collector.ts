@@ -839,27 +839,32 @@ export class ShopCollector {
     ).run(this.shop!, 'check');
     try {
       await this.openGoods(g);
-      const editor = await this.bridge.eval<string>('location.href');
-      const url = new URL(editor);
+      const editor = await this.bridge.eval<{ url: string; timeOrigin: number }>(
+        '({url: location.href, timeOrigin: performance.timeOrigin})',
+      );
+      const url = new URL(editor.url);
       if (!matchesEditor(url, g.goodsId)) throw Error('商品编辑页编号与所选商品不一致，已停止读取');
       // Capture this editor's own response, including when its tab was opened
       // by PDD rather than through our session's navigate command.
       await this.bridge.call('network', { cmd: 'start' });
-      await this.bridge.navigate(editor);
+      await this.bridge.call('cdp', { method: 'Page.reload', params: {} });
       const facts = await this.bridge.wait(
         async () => {
           this.guard();
-          const f = await this.bridge.eval<any>(`(${readProductFacts.toString()})()`, 6000);
-          return f?.title ? f : false;
+          const f = await this.bridge.eval<ReturnType<typeof readProductFacts> | false>(
+            `performance.timeOrigin !== ${editor.timeOrigin} && location.href === ${JSON.stringify(editor.url)} && (${readProductFacts.toString()})()`,
+            6000,
+          );
+          return f && f.title ? f : false;
         },
         15000,
         '商品编辑页未加载',
       );
       const table = parseSkuTable(await this.bridge.eval(`(${readSkuTable.toString()})()`));
       const imageColumns = table.headers.flatMap((h, i) => (/预览图|规格图/.test(h) ? [i] : []));
-      facts.skuImages =
+      const skuImages =
         imageColumns.length === 1
-          ? await this.bridge.eval(
+          ? await this.bridge.eval<string[]>(
               `(${readSkuPictureCells.toString()})(${JSON.stringify(table.rows.map((row) => row.cells[imageColumns[0]].selector))})`,
             )
           : [];
@@ -871,7 +876,14 @@ export class ShopCollector {
         table,
         settings,
         remote,
-        await this.capturedCommit(facts),
+        await this.bridge.wait(
+          () => {
+            this.guard();
+            return this.capturedCommit(facts);
+          },
+          15000,
+          '未取得此商品实际库存与完整规格响应，未导出',
+        ),
       );
       p.source = `拼多多采集：${this.shop!.name}；商品ID ${g.goodsId}；北京时间 ${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}`;
       const downloaded = new Map<string, Asset>();
@@ -918,10 +930,10 @@ export class ShopCollector {
           });
           p[kind].push(await attach(url, `${kind}-${i + 1}`, kind === 'main'));
         }
-      if (facts.skuImages.length && facts.skuImages.length !== p.skus.length)
+      if (skuImages.length && skuImages.length !== p.skus.length)
         warnings.push('规格图行数未能与规格对应，未自动分配规格图');
       else
-        for (const [i, url] of facts.skuImages.entries())
+        for (const [i, url] of skuImages.entries())
           if (url) p.skus[i].image = await attach(url, `sku-${i + 1}`);
       const imageIssues = auditImages(p);
       if (imageIssues.length)

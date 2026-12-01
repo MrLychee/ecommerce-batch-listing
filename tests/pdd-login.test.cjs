@@ -154,6 +154,18 @@ test('ordinary-account confirmation accurately describes a shop-name check', asy
   assert.ok(!shopIdentityMessage(ordinary).includes('已核对后台店铺及登录账号'));
 });
 
+test('登录跳转尚未生成页面正文时等待下一次核对', () => {
+  for (const pathname of ['/login/', '/home/']) {
+    const state = vm.runInNewContext(LOGIN_STATE, {
+      location: { origin: 'https://mms.pinduoduo.com', pathname },
+      document: { body: null },
+    });
+    assert.equal(state.trusted, true);
+    assert.equal(state.loginPage, false);
+    assert.equal(matchesPddLogin(state, shop), false);
+  }
+});
+
 function readState(headerText, bannerText, pathname = '/home/', hiddenLogout = false, cachedUser) {
   const root = (text) => {
     const leaves = text

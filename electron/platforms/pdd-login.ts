@@ -40,6 +40,7 @@ type LoginState = {
 // Return classifications only. Passwords, cookies and page text never enter progress records.
 export const LOGIN_STATE = `(() => {
   if(location.origin!=='${ORIGIN}')return {trusted:false};
+  if(!document.body)return {trusted:true,names:[],signedIn:false,loginPage:false,form:false,rejected:false,challenge:false};
   const visible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
   // 结构化身份：mall_id 与用户 id。读不到就是 undefined，绝不猜。
   const anchor=${PDD_ANCHOR_READ};

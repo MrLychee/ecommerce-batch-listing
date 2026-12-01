@@ -13,9 +13,9 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.66/GoodsWorkspace-0.1.66-win-x64.exe">↓ 下载 Windows x64</a></strong>
+  <strong><a href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.67/GoodsWorkspace-0.1.67-win-x64.exe">↓ 下载 Windows x64</a></strong>
   &nbsp; · &nbsp;
-  <strong><a href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.66/GoodsWorkspace-0.1.66-mac-arm64.dmg">↓ 下载 macOS · Apple Silicon</a></strong>
+  <strong><a href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.67/GoodsWorkspace-0.1.67-mac-arm64.dmg">↓ 下载 macOS · Apple Silicon</a></strong>
   &nbsp; · &nbsp;
   <a href="https://github.com/XXm222/ecommerce-batch-listing/releases/latest">版本说明与校验值</a>
 </p>

@@ -403,7 +403,10 @@ test('a real-name suffix on the subaccount does not hide a correctly signed-in i
 test('a real-name suffix never accepts a different subaccount and stays single-identity', () => {
   assert.equal(matchesPddIdentity([liveShop.name, '演示主号:子号乙(李珍)'], liveShop), false);
   assert.equal(
-    matchesPddIdentity([liveShop.name, '演示主号:子号甲(示例姓名)', '演示主号:子号乙(李珍)'], liveShop),
+    matchesPddIdentity(
+      [liveShop.name, '演示主号:子号甲(示例姓名)', '演示主号:子号乙(李珍)'],
+      liveShop,
+    ),
     false,
   );
 });

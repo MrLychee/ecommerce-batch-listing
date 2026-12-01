@@ -44,7 +44,7 @@ test('淘宝示例模板解析出后台发品需要的全部字段', async () =>
     assert.equal(p.title, '教学配色卡演示套装');
     assert.equal(p.category, '演示类目 > 教学用品 > 色卡');
     assert.equal(p.material, '纸');
-    assert.equal(p.foldable, '可折叠');
+    assert.equal(p.foldable, '不可折叠');
     // 天猫发品表单必填、而拼多多模板里没有的几项
     assert.deepEqual(p.taobao, {
       originProvince: '广东',

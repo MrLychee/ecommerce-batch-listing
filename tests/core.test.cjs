@@ -113,7 +113,13 @@ test('多规格组合与售后条件检查；材质选项由实际后台类目�
     [(q) => (q.skus[1].code = q.skus[0].code), '编码重复'],
     [(q) => (q.skus[1].options[0].name = '颜色'), '每行的区分方式和顺序要一致'],
     [(q) => (q.skus[1].options[0].value = ''), '请同时填写区分方式和具体选项'],
-    [(q) => (q.services.sevenDay = '否'), '无理由退货'],
+    [
+      (q) => {
+        q.category = '沐浴桶/沐浴盆';
+        q.services.sevenDay = '否';
+      },
+      '无理由退货',
+    ],
     [(q) => (q.attributes = [{ name: '补充属性', value: '', required: true }]), '未填写完整'],
   ]) {
     const q = structuredClone(p);

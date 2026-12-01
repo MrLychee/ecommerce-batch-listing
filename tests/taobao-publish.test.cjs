@@ -27,10 +27,9 @@ test('标题长度按汉字 2 字符计算', () => {
   assert.equal(taobaoCharLength('abc'), 3);
   assert.equal(taobaoCharLength('泡脚桶'), 6);
   assert.equal(taobaoCharLength('泡脚桶abc'), 9);
-  // 30 个汉字正好为 60 字符。
-  const real = '示例'.repeat(15);
-  assert.equal(taobaoCharLength(real), 60);
-  assert.equal(taobaoTitleProblem(real), null);
+  const titleAtLimit = '示例'.repeat(15);
+  assert.equal(taobaoCharLength(titleAtLimit), 60);
+  assert.equal(taobaoTitleProblem(titleAtLimit), null);
 });
 
 test('标题超长与空标题都要被拦下', () => {

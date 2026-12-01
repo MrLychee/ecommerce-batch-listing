@@ -31,3 +31,6 @@ work/
 .dsh-shots/
 tools/
 *.mp4
+
+# 线上站点的 Nginx 配置仅在本机维护。
+/部署/goods-workspace-updates.conf

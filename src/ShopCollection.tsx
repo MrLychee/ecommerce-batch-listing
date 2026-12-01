@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileSpreadsheet,
+  Library,
   Plus,
   X,
   Download,
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import { Modal } from './components';
 import { normalizePlatform } from './platforms';
-import type { CollectionState, Shop } from './types';
+import type { CollectionState, Shop, ShopGoods } from './types';
 
 const empty: CollectionState = {
   shopId: '',
@@ -30,16 +31,37 @@ const empty: CollectionState = {
   completed: 0,
   total: 0,
 };
+function rowStatus(g: ShopGoods) {
+  const library = g.operation === 'library';
+  switch (g.status) {
+    case 'waiting':
+      return library ? '等待入库' : '等待导出';
+    case 'reading':
+      return '正在读取';
+    case 'done':
+      return library ? '已在资料库' : '已生成 Excel';
+    case 'failed':
+      return library ? '入库失败' : '导出失败';
+    case 'stopped':
+      return '已停止';
+    default:
+      return '待采集';
+  }
+}
 export function ShopCollection({
   shops,
   disabled,
   onAdd,
   onBrowserSetup,
+  onLibraryChanged,
+  onOpenLibrary,
 }: {
   shops: Shop[];
   disabled: boolean;
   onAdd: () => void;
   onBrowserSetup: () => void;
+  onLibraryChanged: () => Promise<unknown>;
+  onOpenLibrary: () => void;
 }) {
   const [state, setState] = useState(empty);
   const [selected, setSelected] = useState(new Set<string>());
@@ -109,14 +131,18 @@ export function ShopCollection({
       setRequesting(false);
     }
   };
-  const exportGoods = async (ids: string[]) => {
+  const collectGoods = async (ids: string[], operation: 'file' | 'library') => {
     setError('');
     setRequesting(true);
     try {
-      const result = await window.desktop.exportShopGoods(ids);
+      const result =
+        operation === 'library'
+          ? await window.desktop.saveShopGoodsToLibrary(state.shopId, ids)
+          : await window.desktop.exportShopGoods(ids);
       if (result) {
         previous.current = result;
         setState(result);
+        if (operation === 'library') await onLibraryChanged();
       }
     } catch (e) {
       setError((e as Error).message);
@@ -124,8 +150,14 @@ export function ShopCollection({
       setRequesting(false);
     }
   };
-  const failed = state.goods.filter((g) => g.status === 'failed').map((g) => g.goodsId);
   const queue = state.goods.filter((g) => state.exportIds?.includes(g.goodsId));
+  const failed = queue.filter((g) => g.status === 'failed').map((g) => g.goodsId);
+  const library = state.operation === 'library';
+  const openLibrary = () => {
+    setProgress(false);
+    onOpenLibrary();
+  };
+  const canViewLibrary = library && queue.some((g) => g.status === 'done');
   const cancel = () => {
     void window.desktop.cancelCollection().catch((e) => setError(e.message));
   };
@@ -139,8 +171,8 @@ export function ShopCollection({
     <div className="collection-page">
       <div className="page-heading collection-heading">
         <div>
-          <h1>店铺商品导出</h1>
-          <p>选择店铺，勾选在售商品，导出自带图片的 Excel。</p>
+          <h1>店铺商品采集</h1>
+          <p>勾选拼多多在售商品存入资料库，也可以导出含图 Excel。</p>
         </div>
         <span className="collection-format">
           <FileSpreadsheet size={17} aria-hidden="true" />
@@ -161,7 +193,7 @@ export function ShopCollection({
               onChange={(e) => void load(e.target.value)}
             >
               <option value="">
-                {choices.length ? '选择要导出的拼多多店铺' : '请先添加拼多多店铺'}
+                {choices.length ? '选择来源拼多多店铺' : '请先添加拼多多店铺'}
               </option>
               {choices.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -269,9 +301,13 @@ export function ShopCollection({
                     查看进度
                   </button>
                   <button className="text-button" onClick={cancel}>
-                    停止导出
+                    {library ? '停止入库' : '停止导出'}
                   </button>
                 </>
+              ) : canViewLibrary ? (
+                <button className="button" onClick={openLibrary}>
+                  查看资料库
+                </button>
               ) : state.outputPath ? (
                 <button
                   className="text-button"
@@ -312,7 +348,7 @@ export function ShopCollection({
                       </th>
                       <th>商品信息</th>
                       <th>后台显示价格</th>
-                      <th>导出状态</th>
+                      <th>处理状态</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -365,7 +401,7 @@ export function ShopCollection({
                               {g.price}
                             </span>
                           ) : (
-                            <span>导出时读取</span>
+                            <span>采集时读取</span>
                           )}
                         </td>
                         <td>
@@ -377,17 +413,7 @@ export function ShopCollection({
                             ) : g.status === 'failed' ? (
                               <AlertCircle size={13} aria-hidden="true" />
                             ) : null}
-                            {g.status
-                              ? (
-                                  {
-                                    waiting: '等待导出',
-                                    reading: '正在读取',
-                                    done: '已生成 Excel',
-                                    failed: '导出失败',
-                                    stopped: '已停止',
-                                  } as const
-                                )[g.status]
-                              : '未导出'}
+                            {rowStatus(g)}
                           </span>
                           {g.message ? (
                             <small className="collection-row-message">{g.message}</small>
@@ -439,7 +465,7 @@ export function ShopCollection({
                         ? '这家店铺还没有在售商品'
                         : choices.length
                           ? '选择店铺，开始整理商品'
-                          : '添加店铺，开始导出商品'}
+                          : '添加店铺，开始采集商品'}
                 </h3>
                 <p role={emptyFailure ? 'alert' : undefined}>
                   {emptyFailure ||
@@ -448,8 +474,8 @@ export function ShopCollection({
                       : state.completeList
                         ? '可以重新读取，或切换另一家来源店铺。'
                         : choices.length
-                          ? '在上方选择来源店铺，读取在售商品后，勾选需要导出的商品。'
-                          : '先在店铺管理中保存拼多多账号，再选择商品导出。')}
+                          ? '在上方选择来源店铺，读取在售商品后，勾选需要采集的商品。'
+                          : '先在店铺管理中保存拼多多账号，再勾选要采集的商品。')}
                 </p>
                 <div className="collection-empty-actions">
                   {emptyFailure ? (
@@ -486,7 +512,7 @@ export function ShopCollection({
                 {!emptyFailure && !hasGoods ? (
                   <div className="collection-empty-note">
                     <FileSpreadsheet size={15} aria-hidden="true" />
-                    图片、价格与逐规格库存，一起保存在 Excel 中
+                    图片、价格与逐规格库存会一起保存
                   </div>
                 ) : null}
               </div>
@@ -532,7 +558,7 @@ export function ShopCollection({
                   已选择 <b>{selected.size}</b> 件商品
                 </>
               ) : (
-                '勾选商品后，即可导出'
+                '勾选需要采集的商品'
               )}
             </strong>
             <span
@@ -540,8 +566,8 @@ export function ShopCollection({
               role={selected.size > 50 ? 'alert' : undefined}
             >
               {selected.size > 50
-                ? '一次最多导出 50 件，请减少勾选数量。'
-                : '每件一份含图 Excel，多件自动打包为 ZIP。'}
+                ? '一次最多选择 50 件，请减少勾选数量。'
+                : '多件商品可一起入库，也可导出为 ZIP。'}
             </span>
           </div>
           <div className="collection-actions">
@@ -558,18 +584,26 @@ export function ShopCollection({
               <button
                 className="button"
                 disabled={busy || disabled || failed.length > 50}
-                onClick={() => void exportGoods(failed)}
+                onClick={() => void collectGoods(failed, state.operation || 'file')}
               >
                 重试失败商品
               </button>
             ) : null}
             <button
-              className="button primary"
+              className="button"
               disabled={busy || disabled || !selected.size || selected.size > 50}
-              onClick={() => void exportGoods([...selected])}
+              onClick={() => void collectGoods([...selected], 'file')}
             >
               <Download size={16} aria-hidden="true" />
               {selected.size ? `导出 ${selected.size} 件商品` : '导出所选商品'}
+            </button>
+            <button
+              className="button primary"
+              disabled={busy || disabled || !selected.size || selected.size > 50}
+              onClick={() => void collectGoods([...selected], 'library')}
+            >
+              <Library size={16} aria-hidden="true" />
+              存入资料库
             </button>
           </div>
         </div>
@@ -577,7 +611,7 @@ export function ShopCollection({
       {progress ? (
         <Modal
           className="collection-modal"
-          title="商品导出进度"
+          title={library ? '商品入库进度' : '商品导出进度'}
           subtitle={`${state.shopName} · 已处理 ${state.completed} / ${state.total} 件`}
           onClose={() => setProgress(false)}
           wide
@@ -587,7 +621,11 @@ export function ShopCollection({
               <div>
                 {active ? (
                   <button className="button" onClick={cancel}>
-                    停止导出
+                    {library ? '停止入库' : '停止导出'}
+                  </button>
+                ) : canViewLibrary ? (
+                  <button className="button" onClick={openLibrary}>
+                    查看资料库
                   </button>
                 ) : state.outputPath ? (
                   <button
@@ -609,24 +647,14 @@ export function ShopCollection({
             <progress
               value={state.completed}
               max={state.total || 1}
-              aria-label="商品导出完成进度"
+              aria-label={library ? '商品入库完成进度' : '商品导出完成进度'}
             />
             <ul>
               {queue.map((g) => (
                 <li key={g.goodsId}>
                   <strong>{g.title}</strong>
                   <small>{g.goodsId}</small>
-                  <span className={`collection-status ${g.status}`}>
-                    {g.status === 'reading'
-                      ? '正在读取'
-                      : g.status === 'done'
-                        ? '已生成 Excel'
-                        : g.status === 'failed'
-                          ? '导出失败'
-                          : g.status === 'stopped'
-                            ? '已停止'
-                            : '等待导出'}
-                  </span>
+                  <span className={`collection-status ${g.status}`}>{rowStatus(g)}</span>
                   {g.message ? <p>{g.message}</p> : null}
                 </li>
               ))}

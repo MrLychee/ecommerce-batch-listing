@@ -79,8 +79,9 @@ export class Store {
       throw error;
     }
   }
-  saveProducts(products: Product[]) {
+  saveProducts(products: Product[], assets: Asset[] = []) {
     this.transaction(() => {
+      this.writeAssets(assets);
       for (const p of products)
         this.db.run(
           'INSERT INTO products(id,code,json) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET code=excluded.code,json=excluded.json',
@@ -128,13 +129,11 @@ export class Store {
     return next;
   }
   saveAssets(assets: Asset[]) {
-    this.transaction(() => {
-      for (const a of assets)
-        this.db.run('INSERT OR IGNORE INTO assets(id,json) VALUES (?,?)', [
-          a.id,
-          JSON.stringify(a),
-        ]);
-    });
+    this.transaction(() => this.writeAssets(assets));
+  }
+  private writeAssets(assets: Asset[]) {
+    for (const a of assets)
+      this.db.run('INSERT OR IGNORE INTO assets(id,json) VALUES (?,?)', [a.id, JSON.stringify(a)]);
   }
   saveTasks(tasks: Task[]) {
     this.transaction(() => {

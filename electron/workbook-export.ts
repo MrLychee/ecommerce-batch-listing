@@ -29,6 +29,26 @@ const builder = new XMLBuilder({
 const text = (cell: any) => String(cell?.is?.t?.['#text'] ?? cell?.is?.t ?? cell?.v ?? '');
 const column = (index: number) => String.fromCharCode(65 + index);
 
+export async function exportProductFiles(
+  products: Product[],
+  templateFor: (p: Product) => string,
+  assetsDirectory: string,
+) {
+  if (!products.length || products.length > 50) throw Error('一次请选择 1 至 50 件资料库商品');
+  if (products.length === 1)
+    return exportProductWorkbook(products[0], templateFor(products[0]), assetsDirectory);
+  const archive = new JSZip();
+  let total = 0;
+  for (const [index, p] of products.entries()) {
+    const bytes = await exportProductWorkbook(p, templateFor(p), assetsDirectory);
+    total += bytes.length;
+    if (total > 500 * 1024 * 1024) throw Error('所选资料超过 500 MB，请分批导出');
+    const name = p.code.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 70);
+    archive.file(`${String(index + 1).padStart(2, '0')}-${name}.xlsx`, bytes);
+  }
+  return archive.generateAsync({ type: 'nodebuffer' });
+}
+
 /** Export the shipped operator template; image previews retain the original file bytes. */
 export async function exportProductWorkbook(p: Product, template: string, assetsDirectory: string) {
   const taobao = isTaobaoProduct(p);

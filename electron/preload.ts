@@ -18,6 +18,7 @@ const api: DesktopApi = {
   collectionState: () => call('collection:state'),
   collectShop: (id) => call('collection:list', id),
   exportShopGoods: (ids) => call('collection:export', ids),
+  saveShopGoodsToLibrary: (shopId, ids) => call('collection:library', { shopId, ids }),
   cancelCollection: () => call('collection:cancel'),
   showCollectionFile: () => call('collection:folder'),
   onCollectionChanged: (listener) => {
@@ -27,6 +28,7 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener('collection:changed', receive);
   },
   exportProduct: (product) => call('products:export', product),
+  exportSavedProducts: (ids) => call('products:export-selection', ids),
   updateState: () => call('updates:state'),
   checkUpdate: () => call('updates:check'),
   downloadUpdate: () => call('updates:download'),

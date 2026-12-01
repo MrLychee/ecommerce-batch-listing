@@ -29,12 +29,12 @@ import {
   platformMeta,
   requireEnabledPlatform,
 } from '../src/platforms';
-import { sanitizeProducts } from './product-service';
+import { sanitizeProducts, saveCollectedProduct } from './product-service';
 import { ShopService } from './shop-service';
 import { AgentService } from './agent-service';
 import { BridgeSetup, ensureBrowserReady } from './bridge-setup';
 import { exportBrowserExtension } from './browser-installation';
-import { exportProductWorkbook } from './workbook-export';
+import { exportProductFiles } from './workbook-export';
 import { ShopCollector } from './shop-collector';
 import { TaobaoCollector } from './platforms/taobao-collector';
 import { AppUpdater } from './app-updater';
@@ -401,63 +401,72 @@ else {
           throw error;
         }
       });
-      handler('products:export', async (raw: unknown) => {
+      const prepareExportProduct = (raw: unknown) => {
+        const [p] = sanitizeProducts(store, [raw]);
+        const original = raw as Product;
+        if (isTaobaoProduct(p)) {
+          if (typeof original.outerId !== 'string' && original.outerId !== undefined)
+            throw Error('商家编码格式不正确');
+          p.outerId = original.outerId || '';
+          if (p.outerId.length > 2000) throw Error('商家编码过长');
+          if (!original.taobao || typeof original.taobao !== 'object')
+            throw Error('淘宝发品设置尚未填写');
+          p.taobao = { ...original.taobao };
+          for (const key of [
+            'originProvince',
+            'originCity',
+            'extractWay',
+            'freightBearer',
+            'deliveryTime',
+            'shelfTime',
+            'auctionPoint',
+          ] as const)
+            if (typeof p.taobao[key] !== 'string' || p.taobao[key].length > 200)
+              throw Error('淘宝发品设置格式不正确');
+          const known = new Map(store.all<Asset>('assets').map((a) => [a.id, a]));
+          for (const key of ['threeToFour', 'whiteBg', 'usp'] as const) {
+            const names = original[key] || [];
+            if (
+              !Array.isArray(names) ||
+              names.length > 5 ||
+              names.some((name) => !safeImageName(name))
+            )
+              throw Error('图片清单格式不正确');
+            p[key] = [...names];
+            for (const name of names) {
+              const id = original.images?.[name]?.id;
+              if (id && known.has(id)) p.images[name] = { ...known.get(id)!, name };
+            }
+          }
+        }
+        return p;
+      };
+      const exportProducts = async (products: Product[]) => {
         if (exporting) throw Error('正在生成 Excel，请稍候');
         exporting = true;
         try {
-          const [p] = sanitizeProducts(store, [raw]);
-          const original = raw as Product;
-          if (isTaobaoProduct(p)) {
-            if (typeof original.outerId !== 'string' && original.outerId !== undefined)
-              throw Error('商家编码格式不正确');
-            p.outerId = original.outerId || '';
-            if (p.outerId.length > 2000) throw Error('商家编码过长');
-            if (!original.taobao || typeof original.taobao !== 'object')
-              throw Error('淘宝发品设置尚未填写');
-            p.taobao = { ...original.taobao };
-            for (const key of [
-              'originProvince',
-              'originCity',
-              'extractWay',
-              'freightBearer',
-              'deliveryTime',
-              'shelfTime',
-              'auctionPoint',
-            ] as const)
-              if (typeof p.taobao[key] !== 'string' || p.taobao[key].length > 200)
-                throw Error('淘宝发品设置格式不正确');
-            const known = new Map(store.all<Asset>('assets').map((a) => [a.id, a]));
-            for (const key of ['threeToFour', 'whiteBg', 'usp'] as const) {
-              const names = original[key] || [];
-              if (
-                !Array.isArray(names) ||
-                names.length > 5 ||
-                names.some((name) => !safeImageName(name))
-              )
-                throw Error('图片清单格式不正确');
-              p[key] = [...names];
-              for (const name of names) {
-                const id = original.images?.[name]?.id;
-                if (id && known.has(id)) p.images[name] = { ...known.get(id)!, name };
-              }
-            }
-          }
+          const single = products.length === 1;
           const selected = await dialog.showSaveDialog(window!, {
-            title: '导出含图片 Excel',
+            title: single ? '导出含图片 Excel' : '导出商品资料压缩包',
             defaultPath: path.join(
               app.getPath('documents'),
-              `${p.code.replace(/[\\/:*?"<>|]/g, '-')}-含图片.xlsx`,
+              single
+                ? `${products[0].code.replace(/[\\/:*?"<>|]/g, '-')}-含图片.xlsx`
+                : `商品资料-${products.length}件.zip`,
             ),
-            filters: [{ name: 'Excel 商品资料', extensions: ['xlsx'] }],
+            filters: single
+              ? [{ name: 'Excel 商品资料', extensions: ['xlsx'] }]
+              : [{ name: '商品资料压缩包', extensions: ['zip'] }],
           });
           if (selected.canceled || !selected.filePath) return null;
           const bytes = await measureLocal('生成含图片 Excel', () =>
-            exportProductWorkbook(
-              p,
-              resource(
-                'templates',
-                isTaobaoProduct(p) ? '淘宝商品资料模板.xlsx' : '商品资料模板.xlsx',
-              ),
+            exportProductFiles(
+              products,
+              (p) =>
+                resource(
+                  'templates',
+                  isTaobaoProduct(p) ? '淘宝商品资料模板.xlsx' : '商品资料模板.xlsx',
+                ),
               assetsDir(),
             ),
           );
@@ -474,6 +483,25 @@ else {
         } finally {
           exporting = false;
         }
+      };
+      handler('products:export', (raw: unknown) => exportProducts([prepareExportProduct(raw)]));
+      handler('products:export-selection', (ids: unknown) => {
+        if (
+          !Array.isArray(ids) ||
+          !ids.length ||
+          ids.length > 50 ||
+          ids.some((id) => typeof id !== 'string') ||
+          new Set(ids).size !== ids.length
+        )
+          throw Error('一次请选择 1 至 50 件资料库商品');
+        const library = new Map(store.all<Product>('products').map((p) => [p.id, p]));
+        return exportProducts(
+          ids.map((id) => {
+            const p = library.get(id);
+            if (!p) throw Error('所选商品已变化，请重新选择');
+            return prepareExportProduct(p);
+          }),
+        );
       });
       store.onTaskChanged((task) => {
         if (window && !window.isDestroyed()) window.webContents.send('tasks:changed', task);
@@ -604,7 +632,7 @@ else {
         return assets;
       });
       const guardAgent = () => {
-        if (collector?.busy) throw new Error('正在采集店铺商品，请等待采集结束或停止采集');
+        if (activeCollector?.busy) throw new Error('正在采集店铺商品，请等待采集结束或停止采集');
         if (shopLoginBusy) throw new Error('正在登录并核对店铺，请等待登录结束');
         if (agent.busy) throw new Error('Agent 正在读取和诊断任务，请等待诊断结束');
       };
@@ -701,6 +729,33 @@ else {
         if (activeCollector.state.outputPath && fs.existsSync(activeCollector.state.outputPath))
           shell.showItemInFolder(activeCollector.state.outputPath);
       });
+      handler(
+        'collection:library',
+        async (input: { shopId: string; ids: string[] }) => {
+          guardAgent();
+          if (runner.isActive) throw Error('请等待当前商品任务结束，再采集店铺商品');
+          if (
+            activeCollector !== collector ||
+            !input?.shopId ||
+            input.shopId !== collector.state.shopId
+          )
+            throw Error('来源店铺已变化，请重新读取拼多多在售列表');
+          const shopId = input.shopId;
+          const existing = new Set(
+            store
+              .all<Product>('products')
+              .filter((p) => p.collectionSource?.shopId === shopId)
+              .map((p) => p.collectionSource!.goodsId),
+          );
+          return collector.saveToLibrary(
+            input.ids,
+            (id) => existing.has(id),
+            (product, goodsId, temporary) =>
+              saveCollectedProduct(store, product, { shopId, goodsId }, temporary, assetsDir()),
+          );
+        },
+        true,
+      );
       handler(
         'products:save',
         (input: unknown) =>

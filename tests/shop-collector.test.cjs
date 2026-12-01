@@ -389,7 +389,7 @@ test('batch produces separate pictured workbooks, preserves source/zero stock/un
       status: 'ready',
     };
     collector.login = async () => {};
-    collector.readGoods = async (g) => {
+    collector.readWorkbook = async (g) => {
       if (g.goodsId === '103') throw Error('实际库存未读取');
       return { bytes, warnings: ['品牌待核对'] };
     };
@@ -448,7 +448,7 @@ test('stopping the second item saves the first completed workbook and marks rema
       })),
     };
     collector.login = async () => {};
-    collector.readGoods = async (g) => {
+    collector.readWorkbook = async (g) => {
       if (g.goodsId === '102') {
         collector.cancel();
         throw Error('停止');
@@ -469,6 +469,169 @@ test('stopping the second item saves the first completed workbook and marks rema
     assert.equal(Object.keys(zip.files).filter((n) => n.endsWith('.xlsx')).length, 1);
     assert.match(await zip.file('导出结果.txt').async('string'), /保存已完成的 1 件/);
     assert.deepEqual(await fs.readdir(path.join(dir, 'cache')), []);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('直接入库保留图片和实际库存，跳过已编辑的同来源商品，重试失败项', async () => {
+  const { Store } = require('../dist-electron/electron/store');
+  const { saveCollectedProduct } = require('../dist-electron/electron/product-service');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'goods-library-'));
+  try {
+    const store = await Store.open(dir);
+    const assetsDir = path.join(dir, 'assets');
+    const cache = path.join(dir, 'cache');
+    const c = new ShopCollector(
+      cache,
+      '',
+      async () => '',
+      () => {},
+      () => true,
+    );
+    c.shop = { id: 'source', name: '测试店铺' };
+    c.state = {
+      ...c.state,
+      shopId: 'source',
+      goods: ['101', '102', '103'].map((goodsId) => ({
+        goodsId,
+        title: '示例',
+        thumbnail: '',
+        price: '',
+      })),
+    };
+    let logins = 0;
+    c.login = async () => {
+      logins++;
+    };
+    let fail = true;
+    const seen = [];
+    c.readGoods = async (g, temp) => {
+      seen.push(g.goodsId);
+      if (fail && g.goodsId === '102') throw Error('库存读取失败');
+      const [p] = await parseWorkbook(path.resolve('resources/templates/商品资料示例.xlsx'), temp);
+      p.code = g.goodsId;
+      p.skus[0].stock = '0';
+      return { product: p, warnings: [] };
+    };
+    const exists = (id) =>
+      store
+        .all('products')
+        .some((p) => p.collectionSource?.shopId === 'source' && p.collectionSource.goodsId === id);
+    const save = (p, goodsId, temp) =>
+      saveCollectedProduct(store, p, { shopId: 'source', goodsId }, temp, assetsDir);
+    const first = await c.saveToLibrary(['101', '102'], exists, save);
+    assert.deepEqual(
+      first.goods.slice(0, 2).map((g) => g.status),
+      ['done', 'failed'],
+    );
+    assert.equal(first.outputPath, undefined);
+    const [original] = store.all('products');
+    assert.equal(original.skus[0].stock, '0');
+    assert(original.main.length);
+    for (const a of Object.values(original.images)) {
+      const bytes = await fs.readFile(path.join(assetsDir, a.id));
+      assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'), a.id);
+    }
+    const [edited] = sanitizeProducts(store, [
+      { ...original, code: '用户已修改', title: '我的修改', collectionSource: undefined },
+    ]);
+    store.saveProducts([edited]);
+    fail = false;
+    await c.saveToLibrary(['101', '102'], exists, save);
+    assert.deepEqual(seen, ['101', '102', '102']);
+    assert.equal(store.all('products').length, 2);
+    assert.equal(store.all('products').find((p) => p.id === original.id).title, '我的修改');
+    await c.saveToLibrary(['101'], exists, save);
+    assert.equal(logins, 2);
+    assert.deepEqual(await fs.readdir(cache), []);
+    const disk = await Store.open(dir);
+    assert.deepEqual(disk.all('products'), store.all('products'));
+    assert.deepEqual(disk.all('assets'), store.all('assets'));
+    c.readGoods = async (g, temp) => {
+      const [p] = await parseWorkbook(path.resolve('resources/templates/商品资料示例.xlsx'), temp);
+      p.code = '用户已修改';
+      return { product: p, warnings: [] };
+    };
+    const conflict = await c.saveToLibrary(['103'], exists, save);
+    assert.equal(conflict.status, 'error');
+    assert.match(conflict.goods[2].message, /商品编码.*已存在/);
+    assert.equal(store.all('products').length, 2);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+test('入库中止保留已保存商品，未完成的商品没有写入', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'goods-library-stop-'));
+  try {
+    const c = new ShopCollector(
+      dir,
+      '',
+      async () => '',
+      () => {},
+      () => true,
+    );
+    c.shop = { id: 'source', name: '测试店铺' };
+    c.state = {
+      ...c.state,
+      goods: ['1', '2', '3'].map((goodsId) => ({
+        goodsId,
+        title: '示例',
+        thumbnail: '',
+        price: '',
+      })),
+    };
+    c.login = async () => {};
+    c.readGoods = async (g) => {
+      if (g.goodsId === '2') c.cancel();
+      return { product: {}, warnings: [] };
+    };
+    const writes = [];
+    const state = await c.saveToLibrary(
+      ['1', '2', '3'],
+      () => false,
+      (_p, id) => writes.push(id),
+    );
+    assert.equal(state.status, 'cancelled');
+    assert.deepEqual(writes, ['1']);
+    assert.deepEqual(
+      state.goods.map((g) => g.status),
+      ['done', 'stopped', 'stopped'],
+    );
+    assert.deepEqual(await fs.readdir(dir), []);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('资料库离线导出单件 Excel 和多件 ZIP，同名文件可逐件回读', async () => {
+  const { exportProductFiles } = require('../dist-electron/electron/workbook-export');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'saved-products-export-'));
+  try {
+    const [p] = await parseWorkbook(path.resolve('resources/templates/商品资料示例.xlsx'), dir);
+    const template = () => path.resolve('resources/templates/商品资料模板.xlsx');
+    const read = async (bytes) => {
+      const file = path.join(dir, 'read.xlsx');
+      await fs.writeFile(file, bytes);
+      return (await parseWorkbook(file))[0];
+    };
+    const a = { ...p, code: 'A/B' };
+    const b = { ...p, code: 'A-B', title: '另一个示例' };
+    const single = await read(await exportProductFiles([a], template, dir));
+    assert.equal(single.code, a.code);
+    const zip = await JSZip.loadAsync(await exportProductFiles([a, b], template, dir));
+    assert.deepEqual(Object.keys(zip.files), ['01-A-B.xlsx', '02-A-B.xlsx']);
+    for (const [index, name] of Object.keys(zip.files).entries()) {
+      const back = await read(await zip.file(name).async('nodebuffer'));
+      assert.equal(back.code, [a, b][index].code);
+      assert.deepEqual(
+        back.skus.map((s) => s.stock),
+        p.skus.map((s) => s.stock),
+      );
+      assert.equal(back.images[back.main[0]].id, p.images[p.main[0]].id);
+    }
+    await assert.rejects(exportProductFiles([], template, dir), /50/);
+    await assert.rejects(exportProductFiles(Array(51).fill(a), template, dir), /50/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

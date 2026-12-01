@@ -51,6 +51,7 @@ export type TaobaoListing = {
   auctionPoint: string;
 };
 export type Product = {
+  collectionSource?: { shopId: string; goodsId: string };
   id: string;
   code: string;
   title: string;
@@ -115,6 +116,7 @@ export type Shop = {
   installTemplate?: { id: string; label: string };
 };
 export type ShopGoods = {
+  operation?: 'file' | 'library';
   goodsId: string;
   title: string;
   thumbnail: string;
@@ -124,6 +126,7 @@ export type ShopGoods = {
   message?: string;
 };
 export type CollectionState = {
+  operation?: 'file' | 'library';
   shopId: string;
   shopName: string;
   status: 'idle' | 'listing' | 'ready' | 'exporting' | 'done' | 'error' | 'cancelled';
@@ -349,10 +352,12 @@ export interface DesktopApi {
   collectionState(): Promise<CollectionState>;
   collectShop(shopId: string): Promise<CollectionState>;
   exportShopGoods(goodsIds: string[]): Promise<CollectionState | null>;
+  saveShopGoodsToLibrary(shopId: string, goodsIds: string[]): Promise<CollectionState>;
   cancelCollection(): Promise<void>;
   showCollectionFile(): Promise<void>;
   onCollectionChanged(listener: (state: CollectionState) => void): () => void;
   exportProduct(product: Product): Promise<string | null>;
+  exportSavedProducts(ids: string[]): Promise<string | null>;
   updateState(): Promise<UpdateState>;
   checkUpdate(): Promise<UpdateState>;
   downloadUpdate(): Promise<UpdateState>;

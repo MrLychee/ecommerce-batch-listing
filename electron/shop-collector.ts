@@ -388,7 +388,7 @@ export function productFromPage(
     if (['是', '否', '按平台规则'].includes(v)) p.services[key] = v;
     else
       warnings.push(
-        `${{ sevenDay: '7天无理由退货', invoice: '正品发票', authenticity: '假一赔十' }[key]}未读取，导入后须核对`,
+        `${{ sevenDay: '7天无理由退货', invoice: '正品发票', authenticity: '假一赔十' }[key]}未读取，使用前请核对`,
       );
   }
   const number = (value: string, integer = false) => {
@@ -488,10 +488,10 @@ export function productFromPage(
     ['shipping', '发货承诺'],
     ['freight', '运费模板'],
   ] as const)
-    if (!p[key]) warnings.push(`${label}未读取，导入后须补充`);
+    if (!p[key]) warnings.push(`${label}未读取，使用前请补充`);
   if (!facts.code && p.code === `PDD-${goods.goodsId}`)
     warnings.push('来源没有可用商品编码；软件编码使用 PDD-商品ID，复制前可修改');
-  if (!remote.detail.length) warnings.push('未读取到详情图片，导入后须核对');
+  if (!remote.detail.length) warnings.push('未读取到详情图片，使用前请核对');
   return { product: p, warnings };
 }
 
@@ -639,6 +639,8 @@ export class ShopCollector {
       shopId: shop.id,
       shopName: shop.name,
       status: 'listing',
+      operation: undefined,
+      exportIds: undefined,
       goods: [],
       completeList: false,
       completed: 0,
@@ -939,12 +941,12 @@ export class ShopCollector {
       if (imageIssues.length)
         throw Error(`图片未能完整归属本商品，未导出：${imageIssues.slice(0, 3).join('；')}`);
       this.guard();
-      return { bytes: await exportProductWorkbook(p, this.template, temporary), warnings };
+      return { product: p, warnings };
     } finally {
       await this.bridge.call('network', { cmd: 'stop' }).catch(() => {});
     }
   }
-  async export(ids: string[], destination: string) {
+  private startSelection(ids: string[], operation: 'file' | 'library') {
     if (
       !Array.isArray(ids) ||
       !ids.length ||
@@ -952,36 +954,108 @@ export class ShopCollector {
       ids.some((id) => typeof id !== 'string') ||
       new Set(ids).size !== ids.length
     )
-      throw Error('请选择 1 至 50 件商品导出');
+      throw Error('请选择 1 至 50 件商品');
     const goods = ids.map((id) => this.state.goods.find((g) => g.goodsId === id));
     if (!this.shop || goods.some((g) => !g)) throw Error('所选商品不在当前店铺列表，请重新读取');
     this.begin();
     this.update({
       status: 'exporting',
+      operation,
       exportIds: [...ids],
       completed: 0,
       total: ids.length,
       outputPath: undefined,
       message: '正在核对来源店铺',
       goods: this.state.goods.map((g) =>
-        ids.includes(g.goodsId) ? { ...g, status: 'waiting', message: '' } : g,
+        ids.includes(g.goodsId) ? { ...g, operation, status: 'waiting', message: '' } : g,
       ),
     });
+    return goods as ShopGoods[];
+  }
+  private mark(id: string, status: ShopGoods['status'], message: string) {
+    this.update({
+      goods: this.state.goods.map((g) => (g.goodsId === id ? { ...g, status, message } : g)),
+    });
+  }
+  private async readWorkbook(g: ShopGoods, temporary: string) {
+    const { product, warnings } = await this.readGoods(g, temporary);
+    return { bytes: await exportProductWorkbook(product, this.template, temporary), warnings };
+  }
+  async saveToLibrary(
+    ids: string[],
+    exists: (id: string) => boolean,
+    save: (product: Product, goodsId: string, temporary: string) => void,
+  ) {
+    const goods = this.startSelection(ids, 'library');
+    let saved = 0,
+      skipped = 0,
+      failed = 0;
+    let loggedIn = false;
+    const summary = () => `已存入资料库 ${saved} 件，已有 ${skipped} 件，失败 ${failed} 件`;
+    try {
+      await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
+      for (const g of goods) {
+        this.guard();
+        if (exists(g.goodsId)) {
+          skipped++;
+          this.mark(g.goodsId, 'done', '资料库已有这件商品，已保留原资料');
+        } else {
+          if (!loggedIn) {
+            await this.login(this.shop!);
+            this.guard();
+            loggedIn = true;
+          }
+          this.mark(g.goodsId, 'reading', '正在读取规格和图片');
+          const temporary = await fs.mkdtemp(path.join(this.directory, 'collection-'));
+          try {
+            const { product, warnings } = await this.readGoods(g, temporary);
+            this.guard();
+            save(product, g.goodsId, temporary);
+            saved++;
+            this.mark(g.goodsId, 'done', ['已存入资料库', ...warnings].join('；'));
+          } catch (e) {
+            this.guard();
+            failed++;
+            this.mark(g.goodsId, 'failed', (e as Error).message);
+          } finally {
+            await fs.rm(temporary, { recursive: true, force: true }).catch(() => {});
+          }
+        }
+        this.update({ completed: saved + skipped + failed });
+      }
+      this.update({ status: saved || skipped ? 'done' : 'error', message: summary() });
+    } catch (e) {
+      const stopped = !!this.controller?.signal.aborted;
+      const reason = (e as Error).message;
+      if (!stopped) failed = goods.length - saved - skipped;
+      this.update({
+        status: stopped ? 'cancelled' : 'error',
+        completed: saved + skipped + failed,
+        goods: this.state.goods.map((g) =>
+          ids.includes(g.goodsId) && (g.status === 'waiting' || g.status === 'reading')
+            ? { ...g, status: stopped ? 'stopped' : 'failed', message: reason }
+            : g,
+        ),
+        message: `${reason}。${summary()}`,
+      });
+    } finally {
+      this.controller = undefined;
+    }
+    return this.state;
+  }
+  async export(ids: string[], destination: string) {
+    const goods = this.startSelection(ids, 'file');
     let temporary = '',
       outputTemporary = '';
     const zip = new JSZip(),
       report: string[] = [
-        `来源店铺：${this.shop.name}`,
+        `来源店铺：${this.shop!.name}`,
         `采集时间：${new Date().toISOString()}`,
         '库存保留逐规格实际读取值；未读取字段需在导入后核对。',
       ];
     let size = 0,
       success = 0,
       single: Buffer | undefined;
-    const mark = (id: string, status: ShopGoods['status'], message: string) =>
-      this.update({
-        goods: this.state.goods.map((g) => (g.goodsId === id ? { ...g, status, message } : g)),
-      });
     const persist = async (stopped = false) => {
       zip.file('导出结果.txt', report.join('\r\n'));
       const bytes =
@@ -1003,12 +1077,12 @@ export class ShopCollector {
     try {
       await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
       temporary = await fs.mkdtemp(path.join(this.directory, 'collection-'));
-      await this.login(this.shop);
-      for (const g of goods as ShopGoods[]) {
+      await this.login(this.shop!);
+      for (const g of goods) {
         this.guard();
-        mark(g.goodsId, 'reading', '正在读取规格和图片');
+        this.mark(g.goodsId, 'reading', '正在读取规格和图片');
         try {
-          const result = await this.readGoods(g, temporary);
+          const result = await this.readWorkbook(g, temporary);
           this.guard();
           if (size + result.bytes.length > 500 * 1024 * 1024)
             throw Error('本次图片总大小超过 500MB，请减少勾选商品后导出');
@@ -1019,11 +1093,11 @@ export class ShopCollector {
           const message = result.warnings.length
             ? `已生成 Excel；${result.warnings.join('；')}`
             : '已生成含图 Excel';
-          mark(g.goodsId, 'done', message);
+          this.mark(g.goodsId, 'done', message);
           report.push(`${g.goodsId} ${g.title}：${message}`);
         } catch (e) {
           this.guard();
-          mark(g.goodsId, 'failed', (e as Error).message);
+          this.mark(g.goodsId, 'failed', (e as Error).message);
           report.push(`${g.goodsId} ${g.title}：失败，${(e as Error).message}`);
         }
         this.update({ completed: this.state.completed + 1 });

@@ -1,12 +1,19 @@
 import { Store } from './store';
+import fs from 'node:fs';
+import path from 'node:path';
+import { auditImages } from '../src/product-checks';
 import { safeImageName } from '../src/domain';
 import { RIM_OPTIONS } from '../src/pdd-rim';
 import type { Asset, Product } from '../src/types';
 const uuid = /^[a-f0-9-]{36}$/i;
-export function sanitizeProducts(store: Store, input: unknown): Product[] {
+export function sanitizeProducts(
+  store: Store,
+  input: unknown,
+  incomingAssets: Asset[] = [],
+): Product[] {
   if (!Array.isArray(input) || !input.length || input.length > 200)
     throw new Error('商品资料数量不正确');
-  const assets = new Map(store.all<Asset>('assets').map((a) => [a.id, a]));
+  const assets = new Map([...store.all<Asset>('assets'), ...incomingAssets].map((a) => [a.id, a]));
   const ids = new Set<string>();
   const codes = new Set<string>();
   return input.map((raw) => {
@@ -39,6 +46,7 @@ export function sanitizeProducts(store: Store, input: unknown): Product[] {
       throw new Error('商品编码须填写且不能重复');
     codes.add(p.code);
     const previous = store.all<Product>('products').find((existing) => existing.id === p.id);
+    if (previous?.collectionSource) p.collectionSource = previous.collectionSource;
     if (previous && previous.savedAt !== raw.savedAt)
       throw new Error(`商品 ${p.code} 已被更新，请关闭后重新导入或打开资料，核对最新版再保存`);
     if (
@@ -188,4 +196,38 @@ export function sanitizeProducts(store: Store, input: unknown): Product[] {
     p.savedAt = new Date().toISOString();
     return p;
   });
+}
+
+export function saveCollectedProduct(
+  store: Store,
+  product: Product,
+  source: NonNullable<Product['collectionSource']>,
+  temporary: string,
+  directory: string,
+) {
+  const assets = [...new Map(Object.values(product.images).map((a) => [a.id, a])).values()];
+  const [saved] = sanitizeProducts(store, [product], assets);
+  const issues = auditImages(saved);
+  if (issues.length) throw Error(issues.join('；'));
+  saved.collectionSource = source;
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const created: string[] = [];
+  try {
+    for (const asset of assets) {
+      if (!/^[a-f0-9]{64}$/.test(asset.id)) throw Error('采集图片标识无效');
+      const target = path.join(directory, asset.id);
+      try {
+        fs.copyFileSync(path.join(temporary, asset.id), target, fs.constants.COPYFILE_EXCL);
+        created.push(target);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      }
+    }
+    store.saveProducts([saved], assets);
+  } catch (error) {
+    const known = new Set(store.all<Asset>('assets').map((a) => a.id));
+    for (const target of created)
+      if (!known.has(path.basename(target))) fs.rmSync(target, { force: true });
+    throw error;
+  }
 }

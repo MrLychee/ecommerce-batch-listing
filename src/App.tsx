@@ -50,7 +50,7 @@ const pages: Record<Page, string> = {
   products: '商品资料',
   shops: '店铺管理',
   tasks: '执行记录',
-  collection: '店铺商品导出',
+  collection: '店铺商品采集',
   settings: '设置',
 };
 const initial: Workspace = {
@@ -118,6 +118,9 @@ export default function App() {
     }
   };
   const [exportingId, setExportingId] = useState('');
+  const [shareMode, setShareMode] = useState(false);
+  const [shareIds, setShareIds] = useState(new Set<string>());
+
   useEffect(() => {
     if (!window.desktop) return;
     let alive = true;
@@ -250,6 +253,23 @@ export default function App() {
     listPage,
     selected,
   );
+  const checkableRows = shareMode ? rows : readyRows;
+  const checkedIds = shareMode ? shareIds : selected;
+  const selectionCount = shareMode ? shareIds.size : chosen.length;
+  const shareFiles = async () => {
+    setExportingId('selection');
+    try {
+      if (await window.desktop.exportSavedProducts([...shareIds])) {
+        setNotice(shareIds.size === 1 ? '含图 Excel 已导出' : '含图 Excel 已打包为 ZIP');
+        setShareIds(new Set());
+        setShareMode(false);
+      }
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setExportingId('');
+    }
+  };
   const importData = async (kind: 'excel' | 'folder') => {
     if (busy) return;
     setBusy(true);
@@ -274,12 +294,14 @@ export default function App() {
       setBusy(false);
     }
   };
-  const toggle = (id: string, checked: boolean) =>
-    setSelected((old) => {
+  const toggle = (ids: string[], checked: boolean) => {
+    const setChecked = shareMode ? setShareIds : setSelected;
+    setChecked((old) => {
       const next = new Set(old);
-      checked ? next.add(id) : next.delete(id);
+      for (const id of ids) checked ? next.add(id) : next.delete(id);
       return next;
     });
+  };
   const download = async (kind: 'blank' | 'example') => {
     if (savingTemplate) return;
     setSavingTemplate(kind);
@@ -466,6 +488,8 @@ export default function App() {
                   setNewShopPlatform('pdd');
                   setShopEditor('new');
                 }}
+                onLibraryChanged={refresh}
+                onOpenLibrary={() => setPage('products')}
                 onBrowserSetup={showBrowserSetup}
               />
             ) : null}
@@ -588,8 +612,24 @@ export default function App() {
                       <Boxes size={16} />
                       已保存商品 <span className="count-pill">{data.products.length}</span>
                     </h2>
-                    <p>核对资料后，勾选商品并选择目标店铺。</p>
+                    <p>
+                      {shareMode
+                        ? '勾选要分享的商品，可跨页选择。'
+                        : '核对资料后，勾选商品并选择目标店铺。'}
+                    </p>
                   </div>
+                  <button
+                    className="button"
+                    disabled={!!exportingId || !data.products.length}
+                    aria-pressed={shareMode}
+                    onClick={() => {
+                      setShareMode(!shareMode);
+                      setShareIds(new Set());
+                    }}
+                  >
+                    <Download size={15} />
+                    {shareMode ? '取消选择导出' : '批量导出资料'}
+                  </button>
                   <label className="search">
                     <Search size={17} />
                     <input
@@ -634,21 +674,20 @@ export default function App() {
                           <th className="check-cell">
                             <input
                               type="checkbox"
-                              aria-label="选择本页本机检查通过的商品"
-                              checked={
-                                readyRows.length > 0 && readyRows.every((p) => selected.has(p.id))
+                              aria-label={
+                                shareMode ? '选择本页要导出的商品' : '选择本页本机检查通过的商品'
                               }
-                              disabled={!readyRows.length}
-                              onChange={(e) => {
-                                const check = e.target.checked;
-                                setSelected((old) => {
-                                  const next = new Set(old);
-                                  readyRows.forEach((p) =>
-                                    check ? next.add(p.id) : next.delete(p.id),
-                                  );
-                                  return next;
-                                });
-                              }}
+                              checked={
+                                checkableRows.length > 0 &&
+                                checkableRows.every((p) => checkedIds.has(p.id))
+                              }
+                              disabled={!checkableRows.length || (shareMode && !!exportingId)}
+                              onChange={(e) =>
+                                toggle(
+                                  checkableRows.map((p) => p.id),
+                                  e.target.checked,
+                                )
+                              }
                             />
                           </th>
                           <th>商品</th>
@@ -670,9 +709,12 @@ export default function App() {
                                 <input
                                   type="checkbox"
                                   aria-label={`选择 ${p.title || p.code}`}
-                                  checked={selected.has(p.id) && !issues.length && enabled}
-                                  disabled={!!issues.length || !enabled}
-                                  onChange={(e) => toggle(p.id, e.target.checked)}
+                                  checked={
+                                    checkedIds.has(p.id) &&
+                                    (shareMode || (!issues.length && enabled))
+                                  }
+                                  disabled={shareMode ? !!exportingId : !!issues.length || !enabled}
+                                  onChange={(e) => toggle([p.id], e.target.checked)}
                                 />
                               </td>
                               <td>
@@ -783,23 +825,36 @@ export default function App() {
                   </div>
                 ) : null}
               </section>
-              <div className={`batch-bar${chosen.length ? ' active' : ''}`}>
+              <div className={`batch-bar${selectionCount ? ' active' : ''}`}>
                 <div>
-                  <strong>已选择 {chosen.length} 件商品</strong>
+                  <strong>已选择 {selectionCount} 件商品</strong>
                   <span>
-                    {chosen.length
-                      ? '选择目标店铺，在已连接浏览器填写并保存草稿。'
-                      : '勾选本机检查通过的商品后，继续下一步。'}
+                    {shareMode
+                      ? '一次最多 50 件。单件保存为含图 Excel，多件保存为 ZIP。'
+                      : chosen.length
+                        ? '选择目标店铺，在已连接浏览器填写并保存草稿。'
+                        : '勾选本机检查通过的商品后，继续下一步。'}
                   </span>
                 </div>
-                <button
-                  className="button primary"
-                  disabled={!chosen.length || running}
-                  onClick={() => setPicking(true)}
-                >
-                  <Store size={16} />
-                  选择店铺
-                </button>
+                {shareMode ? (
+                  <button
+                    className="button primary"
+                    disabled={!shareIds.size || shareIds.size > 50 || !!exportingId}
+                    onClick={() => void shareFiles()}
+                  >
+                    <Download size={16} />
+                    {exportingId === 'selection' ? '正在导出…' : '导出所选资料'}
+                  </button>
+                ) : (
+                  <button
+                    className="button primary"
+                    disabled={!chosen.length || running}
+                    onClick={() => setPicking(true)}
+                  >
+                    <Store size={16} />
+                    选择店铺
+                  </button>
+                )}
               </div>
             </>
           ) : null}

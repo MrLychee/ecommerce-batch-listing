@@ -50,12 +50,6 @@
 
 商用需事先取得书面授权，包括用于自己的经营性店铺。macOS 安装包使用临时签名，尚未公证。[申请商业授权](https://github.com/XXm222/ecommerce-batch-listing/issues/new) · [反馈使用问题](https://github.com/XXm222/ecommerce-batch-listing/issues)
 
-## Star 趋势
-
-[![本仓库 Star 趋势，截至 2026 年 12 月 1 日共有 22 个 Star。点击查看 GitHub 收藏列表。](docs/assets/star-history.png)](https://github.com/XXm222/ecommerce-batch-listing/stargazers)
-
-图中按 **2026 年 12 月 1 日**仍保留的 Star 的收藏日期累计。页首徽章显示当前数量。
-
 <details>
 <summary><strong>本地开发与检查</strong></summary>
 

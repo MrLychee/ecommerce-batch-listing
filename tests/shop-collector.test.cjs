@@ -478,8 +478,9 @@ test('直接入库保留图片和实际库存，跳过已编辑的同来源商�
   const { Store } = require('../dist-electron/electron/store');
   const { saveCollectedProduct } = require('../dist-electron/electron/product-service');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'goods-library-'));
+  let store;
   try {
-    const store = await Store.open(dir);
+    store = await Store.open(dir);
     const assetsDir = path.join(dir, 'assets');
     const cache = path.join(dir, 'cache');
     const c = new ShopCollector(
@@ -547,15 +548,18 @@ test('直接入库保留图片和实际库存，跳过已编辑的同来源商�
     assert.deepEqual(await fs.readdir(cache), []);
     // 单写入者锁占着真实目录，读回要看一份快照，等价"另一个实例重启后读盘"。
     const snapshot = await fs.mkdtemp(path.join(os.tmpdir(), 'collect-snapshot-'));
-    for (const name of await fs.readdir(dir)) {
-      if (name === 'workspace.lock') continue;
-      await fs.cp(path.join(dir, name), path.join(snapshot, name), { recursive: true });
+    let disk;
+    try {
+      for (const name of ['workspace.sqlite', 'assets']) {
+        await fs.cp(path.join(dir, name), path.join(snapshot, name), { recursive: true });
+      }
+      disk = await Store.open(snapshot);
+      assert.deepEqual(disk.all('products'), store.all('products'));
+      assert.deepEqual(disk.all('assets'), store.all('assets'));
+    } finally {
+      disk?.close();
+      await fs.rm(snapshot, { recursive: true, force: true });
     }
-    const disk = await Store.open(snapshot);
-    assert.deepEqual(disk.all('products'), store.all('products'));
-    assert.deepEqual(disk.all('assets'), store.all('assets'));
-    disk.close();
-    await fs.rm(snapshot, { recursive: true, force: true });
     c.readGoods = async (g, temp) => {
       const [p] = await parseWorkbook(path.resolve('resources/templates/商品资料示例.xlsx'), temp);
       p.code = '用户已修改';
@@ -566,6 +570,7 @@ test('直接入库保留图片和实际库存，跳过已编辑的同来源商�
     assert.match(conflict.goods[2].message, /商品编码.*已存在/);
     assert.equal(store.all('products').length, 2);
   } finally {
+    store?.close();
     await fs.rm(dir, { recursive: true, force: true });
   }
 });

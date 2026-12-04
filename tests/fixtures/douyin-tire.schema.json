@@ -1,0 +1,533 @@
+{
+  "data": {
+    "model": {
+      "category_properties": {
+        "items": [
+          {
+            "id": "1",
+            "label": "型号",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "重要属性"
+              },
+              "ui_type": "text"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "2",
+            "label": "品牌",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "重要属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "3",
+            "label": "产地",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "重要属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              },
+              {
+                "value_name": "示例选项 2"
+              },
+              {
+                "value_name": "示例选项 3"
+              },
+              {
+                "value_name": "示例选项 4"
+              },
+              {
+                "value_name": "示例选项 5"
+              }
+            ]
+          },
+          {
+            "id": "4",
+            "label": "花纹",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "重要属性"
+              },
+              "ui_type": "text"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "5",
+            "label": "轮网直径",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "重要属性"
+              },
+              "ui_type": "measure",
+              "measure_templates": [
+                {
+                  "unit_options": [
+                    {
+                      "label": "毫米"
+                    }
+                  ]
+                }
+              ]
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "6",
+            "label": "是否进口",
+            "required": false,
+            "additions": {
+              "prop_group": {
+                "name": "重要属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              },
+              {
+                "value_name": "示例选项 2"
+              }
+            ]
+          },
+          {
+            "id": "7",
+            "label": "花纹性能",
+            "required": false,
+            "additions": {
+              "prop_group": {
+                "name": "重要属性"
+              },
+              "ui_type": "text"
+            }
+          },
+          {
+            "id": "8",
+            "label": "规格",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "text"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "9",
+            "label": "生产企业名称",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "text"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "10",
+            "label": "类型",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              },
+              {
+                "value_name": "示例选项 2"
+              },
+              {
+                "value_name": "示例选项 3"
+              },
+              {
+                "value_name": "示例选项 4"
+              },
+              {
+                "value_name": "示例选项 5"
+              }
+            ]
+          },
+          {
+            "id": "11",
+            "label": "负荷指数",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              },
+              {
+                "value_name": "示例选项 2"
+              },
+              {
+                "value_name": "示例选项 3"
+              },
+              {
+                "value_name": "示例选项 4"
+              },
+              {
+                "value_name": "示例选项 5"
+              }
+            ]
+          },
+          {
+            "id": "12",
+            "label": "速度级别",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              },
+              {
+                "value_name": "示例选项 2"
+              },
+              {
+                "value_name": "示例选项 3"
+              },
+              {
+                "value_name": "示例选项 4"
+              },
+              {
+                "value_name": "示例选项 5"
+              }
+            ]
+          },
+          {
+            "id": "13",
+            "label": "数量",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "text"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "14",
+            "label": "CCC证书编号",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "text"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "15",
+            "label": "产品标准编号",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "text"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "16",
+            "label": "生产企业地址",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "text"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "17",
+            "label": "生产企业统一社会信用代码",
+            "required": true,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "text"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "18",
+            "label": "扁平比",
+            "required": false,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              },
+              {
+                "value_name": "示例选项 2"
+              },
+              {
+                "value_name": "示例选项 3"
+              },
+              {
+                "value_name": "示例选项 4"
+              },
+              {
+                "value_name": "示例选项 5"
+              }
+            ]
+          },
+          {
+            "id": "19",
+            "label": "原厂认证",
+            "required": false,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              },
+              {
+                "value_name": "示例选项 2"
+              },
+              {
+                "value_name": "示例选项 3"
+              }
+            ]
+          },
+          {
+            "id": "20",
+            "label": "适配车型",
+            "required": false,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              },
+              {
+                "value_name": "示例选项 2"
+              },
+              {
+                "value_name": "示例选项 3"
+              },
+              {
+                "value_name": "示例选项 4"
+              },
+              {
+                "value_name": "示例选项 5"
+              }
+            ]
+          },
+          {
+            "id": "21",
+            "label": "3C证书编号",
+            "required": false,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "22",
+            "label": "胎面宽度",
+            "required": false,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "23",
+            "label": "销售版本",
+            "required": false,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              }
+            ]
+          },
+          {
+            "id": "24",
+            "label": "轮胎类型",
+            "required": false,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              },
+              {
+                "value_name": "示例选项 2"
+              },
+              {
+                "value_name": "示例选项 3"
+              }
+            ]
+          },
+          {
+            "id": "25",
+            "label": "产品系列",
+            "required": false,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "select"
+            },
+            "options": [
+              {
+                "value_name": "示例选项 1"
+              },
+              {
+                "value_name": "示例选项 2"
+              },
+              {
+                "value_name": "示例选项 3"
+              },
+              {
+                "value_name": "示例选项 4"
+              },
+              {
+                "value_name": "示例选项 5"
+              }
+            ]
+          },
+          {
+            "id": "26",
+            "label": "生产日期",
+            "required": false,
+            "additions": {
+              "prop_group": {
+                "name": "其他属性"
+              },
+              "ui_type": "date_time_range",
+              "measure_templates": [
+                {
+                  "unit_options": [
+                    {
+                      "label": "毫米"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

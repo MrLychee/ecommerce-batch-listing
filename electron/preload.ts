@@ -27,6 +27,12 @@ const api: DesktopApi = {
     ipcRenderer.on('collection:changed', receive);
     return () => ipcRenderer.removeListener('collection:changed', receive);
   },
+  onEnvNotice: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, report: Parameters<typeof listener>[0]) =>
+      listener(report);
+    ipcRenderer.on('env:notice', receive);
+    return () => ipcRenderer.removeListener('env:notice', receive);
+  },
   exportProduct: (product) => call('products:export', product),
   exportSavedProducts: (ids) => call('products:export-selection', ids),
   updateState: () => call('updates:state'),
@@ -55,7 +61,19 @@ const api: DesktopApi = {
   supplement: () => call('products:supplement'),
   saveProducts: (products) => call('products:save', products),
   saveShop: (input) => call('shops:save', input),
+  removeShop: (id) => call('shops:remove', id),
   installTemplates: (productId) => call('shops:install-templates', productId),
+  probeDouyinVisibleBrand: (shopId) => call('douyin:probe-visible-brand', { shopId }),
+  checkEnvironment: () => call('env:check'),
+  runSandboxTests: () => call('test:sandbox'),
+  runLiveReadCheck: (shopId: string) => call('test:sandbox-live', shopId),
+  runIdentityGuardCheck: (shopId: string) => call('test:sandbox-identity', shopId),
+  runDraftLifecycleCheck: (shopId: string) => call('test:sandbox-draft', shopId),
+  sandboxReportText: (report: unknown) => call('test:sandbox-report', report),
+  openRepository: () => call('app:open-repository'),
+  douyinAttributeSheet: (input) => call('douyin:attribute-sheet', input),
+  previewDouyinCategoryMapping: (input) => call('douyin:preview-category-mapping', input),
+  categories: (input) => call('categories:query', input),
   bindInstallTemplate: (productId, template) =>
     call('shops:bind-template', { productId, template }),
   loginShop: (input) => call('shops:login', input),

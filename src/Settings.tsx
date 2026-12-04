@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import type { BrowserConnectionStatus, UpdateState } from './types';
+import { EnvCheckCard } from './EnvCheck';
 
 const BROWSER_TEXT: Record<BrowserConnectionStatus['state'], string> = {
   ready: '已连接，可以开始执行任务',
@@ -103,6 +104,8 @@ export function Settings({
           </div>
         </article>
 
+        <EnvCheckCard />
+
         <article className="settings-card">
           <div className="settings-row">
             <span className="settings-icon" aria-hidden="true">
@@ -172,6 +175,15 @@ export function Settings({
               <p className="quiet-note">
                 电商批量上架助手 {version || ''} · 本机运行，资料不出电脑 · 源码许可 PolyForm
                 Noncommercial 1.0.0（非商业使用）
+              </p>
+              <p className="quiet-note about-repository">
+                <button
+                  className="text-button"
+                  onClick={() => void window.desktop.openRepository()}
+                  type="button"
+                >
+                  开源仓库：github.com/XXm222/ecommerce-batch-listing
+                </button>
               </p>
             </div>
           </div>

@@ -8,6 +8,9 @@ import {
   newProduct,
   safeImageName,
   TAOBAO_TEMPLATE_FORMAT,
+  DOUYIN_TEMPLATE_FORMAT,
+  DOUYIN_SALE_FIELDS,
+  PRODUCT_IMAGE_SLOTS,
   LOCAL_IMAGE_MAX_BYTES,
   imageProblems,
   isTaobaoProduct,
@@ -72,6 +75,15 @@ function skuHeader(label: string): string {
     '轮辋直径（选填）': '轮辋直径',
     '轮辋直径（英寸）': '轮辋直径',
     '规格编码（选填）': '规格编码',
+    // 抖店模板把这一列写成「商品编码（商家编码）」：抖店后台 SKU 表里这一列叫商家编码，
+    // 但值的口径就是商品自己的编码，跟「商品资料」页的商品编码是同一个东西。
+    '商品编码（商家编码）': '规格编码',
+    '商品编码(商家编码)': '规格编码',
+    '商品编码（商家编码，选填）': '规格编码',
+    '商家编码（规格编码）': '规格编码',
+    '商家编码(规格编码)': '规格编码',
+    '商家编码（规格编码，选填）': '规格编码',
+    '商家编码（选填）': '规格编码',
   };
   return aliases[compact] || label;
 }
@@ -93,6 +105,49 @@ export function parseInstall(values: Record<string, string>): InstallService | u
   // 模板可以留空：店铺在界面上选过一次就会记住，执行时自动补上；
   // 两边都没有时由执行阶段给出「还没选模板」的明确提示。
   return { delivery, template };
+}
+
+/** 把抖店专属行/列写进商品；空值跳过，未提供的可选列也按空值处理。 */
+function applyDouyinSettings(p: Product, value: (label: string) => string): void {
+  const shortTitle = value('导购短标题').trim();
+  if (shortTitle) p.shortTitle = shortTitle.slice(0, 30);
+  const sale: Record<string, unknown> = { ...(p.sale || {}) };
+  const setSale = (label: string, node: string, conv: (v: string) => unknown) => {
+    const raw = value(label).trim();
+    if (!raw) return;
+    const next = conv(raw);
+    if (typeof next === 'number' && !Number.isFinite(next))
+      throw new Error(`「${label}」必须填数字`);
+    sale[node] = next;
+  };
+  // 模板里给人看的是中文，节点要的是数字码，这里统一翻译一次。
+  const SALE_CODES: Record<string, Record<string, string>> = {
+    发货模式: { 现货: '0', 预售: '1', 全款预售: '2' },
+    发货时效: { 当日发: '0', 次日发: '1', '48小时': '2', '48小时内': '2' },
+    库存计数: { 下单减库存: '0', 付款减库存: '1' },
+    上架状态: { 立即上架: '0', 放入仓库: '1' },
+  };
+  const codeOf = (label: string, v: string): string => {
+    const table = SALE_CODES[label];
+    if (!table) return v;
+    if (/^\d+$/.test(v)) return v;
+    const hit = table[v];
+    if (hit === undefined)
+      throw new Error(`「${label}」只能填写 ${Object.keys(table).join(' / ')}`);
+    return hit;
+  };
+  setSale('发货模式', DOUYIN_SALE_FIELDS.发货模式, (v) => codeOf('发货模式', v));
+  setSale('发货时效', DOUYIN_SALE_FIELDS.发货时效, (v) => codeOf('发货时效', v));
+  setSale('库存计数', DOUYIN_SALE_FIELDS.库存计数, (v) => codeOf('库存计数', v));
+  setSale('限购数量', DOUYIN_SALE_FIELDS.限购数量, (v) => Number(v));
+  setSale('上架状态', DOUYIN_SALE_FIELDS.上架状态, (v) => codeOf('上架状态', v));
+  setSale('开启参考价', DOUYIN_SALE_FIELDS.开启参考价, (v) =>
+    ['true', '是', '1', '开启'].includes(v),
+  );
+  // 「运费模板」在抖店要模板 id；纯数字时当 id 用，名字仍保留在 freight 上。
+  const freight = value('运费模板').trim();
+  if (/^\d{6,}$/.test(freight)) sale.freight_id = freight;
+  if (Object.keys(sale).length) p.sale = sale;
 }
 
 export async function parseWorkbook(file: string, assetsDir?: string): Promise<Product[]> {
@@ -248,9 +303,19 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
   const info = rows.find((sheet) => sheet.some((row) => row[0] === '项目' && row[1] === '填写值'));
   if (info) {
     const values: Record<string, string> = {};
-    for (const row of info) {
+    const attributeIndex = info.findIndex((row) => row[0] === '属性名称' && row[1] === '填写值');
+    for (const [index, row] of info.entries()) {
+      if (
+        attributeIndex >= 0 &&
+        index > attributeIndex &&
+        row[0] !== '采集来源' &&
+        row[2] !== '商品级字段'
+      )
+        continue;
       if (
         Object.hasOwn(mapping, row[0]) ||
+        Object.hasOwn(DOUYIN_SALE_FIELDS, row[0]) ||
+        row[0] === '导购短标题' ||
         [
           '拼单价（元）',
           '单买价（元）',
@@ -300,6 +365,7 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
     };
     const install = parseInstall(values);
     if (install) p.install = install;
+    applyDouyinSettings(p, (label) => values[label] || '');
     p.skus = [
       {
         spec: '默认规格',
@@ -319,13 +385,19 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
     if (version && !TEMPLATE_VERSIONS.includes(version))
       throw new Error('不支持此模板版本，请下载当前运营模板');
     const taobao = version === '4';
+    const douyin =
+      !taobao &&
+      (Object.hasOwn(values, '导购短标题') ||
+        Object.keys(DOUYIN_SALE_FIELDS).some((label) => Object.hasOwn(values, label)));
     if (TEMPLATE_VERSIONS.includes(version) && !skuSheet) throw new Error('模板缺少规格清单页');
     if (skuSheet) {
-      p.templateFormat = {
-        '2': '运营模板 v2',
-        '3': '运营模板 v3',
-        '4': TAOBAO_TEMPLATE_FORMAT,
-      }[version as '2' | '3' | '4'];
+      p.templateFormat = douyin
+        ? DOUYIN_TEMPLATE_FORMAT
+        : {
+            '2': '运营模板 v2',
+            '3': '运营模板 v3',
+            '4': TAOBAO_TEMPLATE_FORMAT,
+          }[version as '2' | '3' | '4'];
       p.expectedShop = '';
       if (values['是否测试素材'] && !['是', '否'].includes(values['是否测试素材']))
         throw new Error('是否测试素材只能填写是或否');
@@ -337,8 +409,8 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
         ? (['一口价（元）'] as const)
         : (['拼单价（元）', '单买价（元）'] as const);
       const required = [
-        // 规格编码：天猫 SKU 表没有这一列，淘宝模板不提供，因此只对拼多多必填。
-        ...(taobao ? [] : (['规格编码'] as const)),
+        // 规格编码不是必填：抖店单规格商品会用「商品资料·商品编码」兜底，天猫 SKU 表压根没这一列，
+        // 拼多多缺编码由执行阶段/后台拦，不在这里卡住导入。
         '规格一名称',
         '规格一值',
         '规格二名称',
@@ -386,7 +458,10 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
               ? options.map((o) => `${o.name}:${o.value}`).join(' / ')
               : '默认规格',
             options,
-            code: value('规格编码'),
+            // 抖店后台 SKU 表那一列叫「商家编码」，选填：填了就按填的写，留空就是空着。
+            // 不再拿「商品资料·商品编码」顶上——那是本机识别用的编号，不是每条 SKU 的货号。
+            // 淘宝（天猫 SKU 表）没有编码列，货号走 outerId，这里也保持留空。
+            code: (value('规格编码') || '').trim(),
             image,
             // 淘宝模板只有一个「一口价」；两侧都写上，下游按平台各取所需。
             group: money(taobao ? value('一口价（元）') : value('拼单价（元）')),
@@ -409,12 +484,14 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
           shelfTime: values['上架时间'] || '放入仓库',
           auctionPoint: values['返点比例（%）'] || '0.5',
         };
-      const attributeIndex = info.findIndex((row) => row[0] === '属性名称' && row[1] === '填写值');
       if (attributeIndex >= 0) {
         const extra = info
           .slice(attributeIndex + 1)
           // 「采集来源」是字段行，不算类目属性（导出的表里它排在属性区之后）。
-          .filter((row) => row[0] !== '采集来源' && row.slice(0, 3).some(Boolean));
+          .filter(
+            (row) =>
+              row[0] !== '采集来源' && row[2] !== '商品级字段' && row.slice(0, 3).some(Boolean),
+          );
         if (extra.length > 50) throw new Error('其他类目属性最多 50 项');
         p.attributes = extra.map((row) => {
           if (row[2] && !['是', '否'].includes(row[2]))
@@ -441,6 +518,8 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
           ]
         : [
             ['轮播图', 'main', 10],
+            ['3:4主图', 'threeToFour', 5],
+            ['白底图', 'whiteBg', 1],
             ['详情图', 'detail', 50],
           ]
     ) as readonly (readonly [
@@ -528,6 +607,7 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
         到店安装类型: value('到店安装类型'),
         到店安装模板: value('到店安装模板'),
       });
+      applyDouyinSettings(p, value);
       p.main = value('主图文件')
         .split(/[;；]/)
         .map((s) => s.trim())
@@ -686,8 +766,7 @@ export async function importFiles(
     for (const p of parsed) assets.push(...Object.values(p.images));
     for (const p of parsed)
       for (const name of new Set([
-        ...p.main,
-        ...p.detail,
+        ...PRODUCT_IMAGE_SLOTS.flatMap((slot) => p[slot] || []),
         ...p.skus.map((s) => s.image || '').filter(Boolean),
       ])) {
         if (p.images[name]) continue;

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { ExecutionError } from './execution';
 import { BridgeSetup } from './bridge-setup';
 
@@ -15,6 +16,13 @@ export type Node = {
 export const flatten = (nodes: Node[]): Node[] =>
   nodes.flatMap((n) => [n, ...flatten(n.children || [])]);
 export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// 超时只结束等待。旧执行的异步回调仍须使用它自己的取消检查。
+type BridgeGate = () => void;
+const bridgeGate = new AsyncLocalStorage<BridgeGate>();
+export function withBridgeGate<T>(guard: BridgeGate, work: () => T): T {
+  return bridgeGate.run(guard, work);
+}
 const connectionError = () =>
   new ExecutionError(
     'browser_unavailable',
@@ -60,6 +68,8 @@ export class BrowserBridge {
     args: Record<string, unknown> = {},
     timeoutMs = 45000,
   ): Promise<T> {
+    // 暂停/超时后不再发出任何新命令（闸自己会抛带指引的 ExecutionError）。
+    bridgeGate.getStore()?.();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -195,6 +205,15 @@ export class BrowserBridge {
     }
     throw new ExecutionError('page_timeout', message);
   }
+  /** 关掉本会话的标签页。会话隔离，不会碰到别的任务的标签。 */
+  async closeTab(): Promise<void> {
+    try {
+      await this.call('close_tab', {}, 10000);
+    } catch {
+      /* 已经关了或者会话没了都不影响结论 */
+    }
+  }
+
   async ref(role: string, name: string, starts = false) {
     const nodes = flatten((await this.snapshot()).tree).filter(
       (n) => n.role === role && n.ref && (starts ? n.name?.startsWith(name) : n.name === name),

@@ -5,6 +5,26 @@ export const uid = () => crypto.randomUUID();
 /** 淘宝模板的 templateFormat 标记；导入器与校验都按它分支。 */
 export const TAOBAO_TEMPLATE_FORMAT = '淘宝运营模板 v4';
 export const isTaobaoProduct = (p: Product) => p.templateFormat === TAOBAO_TEMPLATE_FORMAT;
+export const DOUYIN_TEMPLATE_FORMAT = '抖店运营模板 v3';
+export const isDouyinProduct = (p: Product) =>
+  p.templateFormat === DOUYIN_TEMPLATE_FORMAT || p.source?.startsWith('抖店采集：');
+
+export const DOUYIN_SALE_FIELDS = {
+  发货模式: 'presell_type',
+  发货时效: 'delivery_delay_day',
+  库存计数: 'reduce_type',
+  限购数量: 'max_buy_num',
+  上架状态: 'start_sale_type',
+  开启参考价: 'reference_price_enable',
+} as const;
+
+export function douyinInstallation(p?: Product) {
+  if (!p?.install) return p?.services?.storeInstallation;
+  const template = p.install.template.trim();
+  return /^\d{6,}$/.test(template) ? { templateId: template } : { templateName: template };
+}
+
+export const PRODUCT_IMAGE_SLOTS = ['main', 'detail', 'threeToFour', 'whiteBg', 'usp'] as const;
 export const LOCAL_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 export const MAIN_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
 export const imageSizeText = (bytes: number) =>
@@ -70,11 +90,18 @@ export function imageUploadSizeLimit(
  */
 export const requiresFreightTemplate = (platform: PlatformId) => platform !== 'taobao';
 export const isStructuredProduct = (p: Product) =>
-  ['运营模板 v2', '运营模板 v3', TAOBAO_TEMPLATE_FORMAT].includes(p.templateFormat);
+  ['运营模板 v2', '运营模板 v3', TAOBAO_TEMPLATE_FORMAT, DOUYIN_TEMPLATE_FORMAT].includes(
+    p.templateFormat,
+  );
 // Missing previews are a prompt, not a universal platform requirement. The
 // selected shop's current category decides whether execution needs an image.
-export const missingSkuImages = (p: Product): number[] =>
-  isTaobaoProduct(p)
+/**
+ * 规格图算不算「待补」。
+ * 拼多多表单里有规格图单元格，缺图值得提醒；抖店后台上架的规格只由规格值决定，
+ * 没有规格图这一栏，淘宝也没有，所以这两个平台不再把缺图当成待办。
+ */
+export const missingSkuImages = (p: Product, platform?: PlatformId): number[] =>
+  platform === 'douyin' || (!platform && isDouyinProduct(p)) || isTaobaoProduct(p)
     ? []
     : p.skus.flatMap((sku, index) =>
         sku.options?.some((option) => option.name.trim() || option.value.trim()) &&
@@ -151,16 +178,21 @@ export function newProduct(code = '', title = ''): Product {
     templateFormat: '逐项填写',
   };
 }
-export function problems(p: Product): string[] {
+/**
+ * 商品资料完整度检查。`platform` 目前只用来放宽抖店的属性白名单：
+ * 抖店类目属性由 schema 决定，不像拼多多那几项固定中文名。
+ */
+export function problems(p: Product, platform?: PlatformId): string[] {
   const out: string[] = [];
   const taobao = isTaobaoProduct(p);
+  const douyin = platform === 'douyin' || (platform === undefined && isDouyinProduct(p));
   for (const [key, label] of [
     ['code', '商品编码'],
     ['title', '商品标题'],
     ['category', '商品类目'],
     // 「参考价」与「发货承诺」都是拼多多口径：天猫发品表单里没有这两个字段
-    // （天猫只有一个「发货时间」，由商品资料的 taobao.deliveryTime 表达）。
-    ...(taobao
+    // （天猫只有一个「发货时间」，由商品资料的 taobao.deliveryTime 表达），抖店由 schema 驱动。
+    ...(taobao || douyin
       ? []
       : ([
           ['reference', '参考价'],
@@ -187,7 +219,7 @@ export function problems(p: Product): string[] {
     if (!isStructuredProduct(p) && specs.has(s.spec.trim())) out.push(`规格名称重复：${s.spec}`);
     specs.add(s.spec.trim());
     if (s.code?.trim()) {
-      if (skuCodes.has(s.code.trim())) out.push(`规格编码重复：${s.code}`);
+      if (skuCodes.has(s.code.trim())) out.push(`商品编码重复：${s.code}`);
       skuCodes.add(s.code.trim());
     }
     if (isStructuredProduct(p)) {
@@ -250,7 +282,9 @@ export function problems(p: Product): string[] {
       out.push(`类目属性${a.name || '名称'}未填写完整`);
     if (
       attributes.has(a.name.trim()) ||
-      ['材质', '适用人群', '是否可折叠', '品牌', '商品品牌', '授权品牌'].includes(a.name.trim())
+      // 抖店的品牌/材质这些都是类目属性本身，不是拼多多那几个保留字段，不能按重复报。
+      (!douyin &&
+        ['材质', '适用人群', '是否可折叠', '品牌', '商品品牌', '授权品牌'].includes(a.name.trim()))
     )
       out.push(`类目属性重复：${a.name}`);
     attributes.add(a.name.trim());
@@ -440,9 +474,60 @@ export function productChanges(before: Product, after: Product) {
   }
   return changes;
 }
-export function resolveShopName(name: string): string {
+/**
+ * 添加店铺时要不要填密码。
+ * 抖店手机号只能短信验证码登录（后台按 sms 存），邮箱才走密码；其它平台都要密码。
+ */
+export function shopNeedsPassword(platform: string, account: string): boolean {
+  if (platform !== 'douyin') return true;
+  return /@/.test(String(account || '').trim());
+}
+
+/**
+ * 这家店能不能在没有「已保存密码」的情况下直接登录与核对。
+ * 抖店手机号走短信验证码：密码本来就不该存，登录态完全靠浏览器，所以不该被「待补充密码」挡住。
+ */
+export function shopCanLoginWithoutPassword(
+  platform: string,
+  account: string,
+  loginMode?: string,
+): boolean {
+  if (platform !== 'douyin') return false;
+  if (loginMode === 'password') return false;
+  return !/@/.test(String(account || '').trim());
+}
+
+export function shopNameFromAccount(account: string): string {
+  const text = account.trim();
+  const index = text.search(/[:：]/);
+  return index > 0 && text.slice(index + 1).trim() ? text.slice(0, index).trim() : '';
+}
+/**
+ * 决定这条店铺记录最终保存的名称。
+ *
+ * 手填永远优先：后台店铺名称才是权威值，登录账号的前半段只是「主账号名」，
+ * 主账号名和后台店铺名称可能不同。
+ * 所以不能让推导结果覆盖用户输入，推导只在用户留空时兜底。
+ *
+ * 后四个参数可选：不传时就是拼多多那种「必须手填名称」的老行为。
+ */
+export function resolveShopName(
+  name: string,
+  account = '',
+  isNew = false,
+  deriveName = false,
+  derived = '',
+): string {
   const typed = name.trim();
-  if (!typed) throw new Error('请填写与后台一致的店铺名称');
-  if (typed.length > 50) throw new Error('店铺名称须为 1 至 50 个字符');
-  return typed;
+  const fallback =
+    isNew && deriveName ? String(derived || shopNameFromAccount(account)).trim() : '';
+  if (!typed && !fallback)
+    throw new Error(
+      deriveName
+        ? '请填写与后台一致的店铺名称；登录账号可按“店铺名:子账号”填写'
+        : '请填写与后台一致的店铺名称',
+    );
+  const resolved = typed || fallback;
+  if (resolved.length > 50) throw new Error('店铺名称须为 1 至 50 个字符');
+  return resolved;
 }

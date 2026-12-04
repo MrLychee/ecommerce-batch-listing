@@ -50,6 +50,9 @@ export function auditImages(product: Product): string[] {
   const refs: [string, string | undefined][] = [
     ...(product.main || []).map((name, i): [string, string] => [`轮播图 ${i + 1}`, name]),
     ...(product.detail || []).map((name, i): [string, string] => [`详情图 ${i + 1}`, name]),
+    ...(product.threeToFour || []).map((name, i): [string, string] => [`3:4 主图 ${i + 1}`, name]),
+    ...(product.whiteBg || []).map((name): [string, string] => ['白底图', name]),
+    ...(product.usp || []).map((name): [string, string] => ['卖点图', name]),
     ...(product.skus || []).map((sku, i): [string, string | undefined] => [
       `第 ${i + 1} 行规格图`,
       sku.image,

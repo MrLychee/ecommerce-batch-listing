@@ -4,8 +4,13 @@ import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
 import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 import { imageSize } from 'image-size';
-import { isTaobaoProduct } from '../src/domain';
-import type { Asset, Product } from '../src/types';
+import {
+  douyinInstallation,
+  DOUYIN_SALE_FIELDS,
+  isDouyinProduct,
+  isTaobaoProduct,
+} from '../src/domain';
+import type { Asset, Product, Shop } from '../src/types';
 
 const array = (value: any): any[] =>
   value == null || value === '' ? [] : Array.isArray(value) ? value : [value];
@@ -28,6 +33,17 @@ const builder = new XMLBuilder({
 });
 const text = (cell: any) => String(cell?.is?.t?.['#text'] ?? cell?.is?.t ?? cell?.v ?? '');
 const column = (index: number) => String.fromCharCode(65 + index);
+const DOUYIN_WORKBOOK_TEMPLATE = '抖店商品资料模板.xlsx';
+
+export function productWorkbookTemplate(product: Product, shops: Shop[]): string {
+  if (isTaobaoProduct(product)) return '淘宝商品资料模板.xlsx';
+  const shop =
+    shops.find((item) => item.id === (product.shopId || product.collectionSource?.shopId)) ||
+    shops.find((item) => item.name.trim() === product.expectedShop?.trim());
+  return isDouyinProduct(product) || shop?.platform === 'douyin'
+    ? DOUYIN_WORKBOOK_TEMPLATE
+    : '商品资料模板.xlsx';
+}
 
 export async function exportProductFiles(
   products: Product[],
@@ -51,7 +67,8 @@ export async function exportProductFiles(
 
 /** Export the shipped operator template; image previews retain the original file bytes. */
 export async function exportProductWorkbook(p: Product, template: string, assetsDirectory: string) {
-  const taobao = isTaobaoProduct(p);
+  const douyin = path.basename(template) === DOUYIN_WORKBOOK_TEMPLATE;
+  const taobao = !douyin && isTaobaoProduct(p);
   const zip = await JSZip.loadAsync(await fs.readFile(template));
   const shared = zip.file('xl/sharedStrings.xml')
     ? array(
@@ -155,6 +172,29 @@ export async function exportProductWorkbook(p: Product, template: string, assets
     '返点比例（%）': p.taobao?.auctionPoint || '',
     是否测试素材: p.demo ? '是' : '否',
   };
+  const douyinInfo: Record<string, string> = {};
+  if (douyin) {
+    for (const [label, key] of Object.entries(DOUYIN_SALE_FIELDS)) {
+      const value = p.sale?.[key];
+      if (value == null || value === '') continue;
+      douyinInfo[label] =
+        key === 'reference_price_enable'
+          ? value === true || value === 'true' || String(value) === '1'
+            ? '是'
+            : '否'
+          : String(value);
+    }
+    const installation = douyinInstallation(p);
+    if (installation) {
+      info.到店安装 = '是';
+      info.到店安装类型 = p.install?.delivery === 'home' ? '配送到家' : '配送到店';
+      info.到店安装模板 = installation.templateId || installation.templateName || '';
+    }
+    if (p.sale?.freight_id) info.运费模板 = String(p.sale.freight_id);
+    if (p.shortTitle) douyinInfo.导购短标题 = p.shortTitle;
+    if (p.videoId) douyinInfo.商品视频ID = p.videoId;
+    Object.assign(info, douyinInfo);
+  }
   for (const row of rows[0]) {
     const label = content(array(row.c).find((c) => c['@r'] === `A${row['@r']}`));
     if (Object.hasOwn(info, label))
@@ -165,6 +205,7 @@ export async function exportProductWorkbook(p: Product, template: string, assets
         info[label],
         ['参考价（元）', '满2件折扣（折）', '返点比例（%）'].includes(label),
       );
+    delete douyinInfo[label];
   }
   // 属性区从模板真正的「属性名称」表头下面一行开始写，不再按固定行号，
   // 否则新版模板（属性表头在第 26 行）会被上方内容盖掉。
@@ -177,7 +218,8 @@ export async function exportProductWorkbook(p: Product, template: string, assets
   const sourceRow = rows[0].find(
     (r) => content(array(r.c).find((c) => c['@r'] === `A${r['@r']}`)).trim() === '采集来源',
   );
-  if (!taobao && p.source.startsWith('拼多多采集：')) {
+  // 采集来源不再只认拼多多：抖店、淘宝采集来的资料也写这一行（淘宝模板没这行，所以仍然跳过）。
+  if (!taobao && p.source) {
     const rowNumber = sourceRow
       ? Number(sourceRow['@r'])
       : // 模板里没有「采集来源」这一行就补在最末行之后（也要让开刚占用的属性行），
@@ -196,6 +238,14 @@ export async function exportProductWorkbook(p: Product, template: string, assets
     set(0, attributeStart + i, 0, a.name);
     set(0, attributeStart + i, 1, a.value);
     set(0, attributeStart + i, 2, a.required ? '是' : '否');
+  }
+  // 旧抖店模板缺少部分可选字段，追加并标明字段用途以便导回。
+  let nextInfoRow = Math.max(...rows[0].map((row) => Number(row['@r']))) + 1;
+  for (const [label, value] of Object.entries(douyinInfo)) {
+    set(0, nextInfoRow, 0, label);
+    set(0, nextInfoRow, 1, value);
+    set(0, nextInfoRow, 2, '商品级字段');
+    nextInfoRow++;
   }
   const media = new Map<string, { target: string; asset: Asset }>();
   const pictures: { row: number; col: number; asset: Asset; target: string }[][] = [[], [], []];
@@ -244,6 +294,16 @@ export async function exportProductWorkbook(p: Product, template: string, assets
     for (let col = 0; col < 12; col++)
       if (labelOf(skuHeader, col).startsWith('轮辋直径')) rimColumn = col;
   for (const [i, s] of p.skus.entries()) {
+    // 模板只有两组「规格名/规格值」，第三个维度写不进表格。以前是静默截断，
+    // 导回软件后规格就少一个维度、跟后台对不上，所以这里直接拒绝并说明怎么处理。
+    if ((s.options?.length || 0) > 2)
+      throw Error(
+        `规格「${s.spec}」有 ${s.options!.length} 个维度（${s
+          .options!.map((o) => o.name)
+          .join(
+            '、',
+          )}），Excel 模板只放得下 2 个维度，导回会丢维度。请把多余维度并进规格值（如「175/60R15 16寸」）再导出`,
+      );
     const values = [
       s.options?.[0]?.name || '',
       s.options?.[0]?.value || '',
@@ -253,7 +313,7 @@ export async function exportProductWorkbook(p: Product, template: string, assets
     const cells = taobao
       ? [...values, s.group, s.stock, '']
       : [
-          s.code || (p.skus.length === 1 ? p.skuCode : ''),
+          douyin ? s.code || '' : s.code || p.code || (p.skus.length === 1 ? p.skuCode : ''),
           ...values,
           s.group,
           s.single,
@@ -274,10 +334,29 @@ export async function exportProductWorkbook(p: Product, template: string, assets
         ['白底图', p.whiteBg || [], 1],
         ['卖点图', p.usp || [], 1],
       ] as const)
-    : ([
-        ['轮播图', p.main, 10],
-        ['详情图', p.detail, 50],
-      ] as const);
+    : douyin
+      ? ([
+          ['轮播图', p.main, 5],
+          ['详情图', p.detail, 20],
+          ['3:4主图', p.threeToFour || [], 5],
+          ['白底图', p.whiteBg || [], 1],
+          ['卖点图', p.usp || [], 1],
+        ] as const)
+      : ([
+          ['轮播图', p.main, 10],
+          ['详情图', p.detail, 50],
+        ] as const);
+  // 图片清单的「用途」通常只写在每组第一行（合并单元格），下面几行是空的。
+  // 按行序把上一个用途补到空行，这样「轮播图 5 格 / 详情图 20 格」才都能对上。
+  let lastLabel = '';
+  for (const row of [...rows[2]].sort((a, b) => Number(a['@r']) - Number(b['@r']))) {
+    const rowNumber = Number(row['@r']);
+    const value = content(
+      array(row.c).find((c: { '@r'?: string }) => c['@r'] === `A${rowNumber}`),
+    ).trim();
+    if (value) lastLabel = value;
+    else if (lastLabel && rowNumber > 4) set(2, rowNumber, 0, lastLabel);
+  }
   for (const [label, names, max] of groups) {
     if (names.length > max) throw Error(`${label}最多 ${max} 张`);
     const slots = rows[2].filter(

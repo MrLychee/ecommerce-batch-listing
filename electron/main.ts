@@ -1,4 +1,13 @@
 import { recordError, writeDiagnostic } from './error-diagnostics';
+
+/** 开源仓库地址：关于页展示用，桌面端不能直接打开外链，走 IPC 交给 shell。 */
+const REPOSITORY_URL = 'https://github.com/XXm222/ecommerce-batch-listing';
+
+import { collectEnvironment, shouldAutoCheck } from './env-check';
+import { collectAppHealth } from './app-health';
+import { runSandboxTests, sandboxReportText } from './sandbox-test';
+import { runIdentityGuardCheck, runLiveReadCheck } from './sandbox-live';
+import { runDraftLifecycleCheck } from './sandbox-draft';
 import {
   app,
   BrowserWindow,
@@ -9,6 +18,7 @@ import {
   net,
   protocol,
   safeStorage,
+  screen,
   shell,
 } from 'electron';
 import fs from 'node:fs';
@@ -19,14 +29,19 @@ import { Worker } from 'node:worker_threads';
 import { Store } from './store';
 import type { ImportFailure } from './importer';
 import { prepareTasks, TaskRunner } from './task-runner';
+import { parseWorkbook } from './importer';
 import { pickShop } from './shop-pick';
 import { PlatformRegistry } from './platforms/registry';
+import { loadDouyinProfile, previewDouyinCategoryMapping } from './platforms/douyin-profile';
 import { ShopLoginError } from './platforms/shop-login';
 import { ExecutionError } from './execution';
+import { BrowserBridge } from './browser-bridge';
+import { DouyinCategoryService } from './douyin-category-service';
 import {
   DEFAULT_PLATFORM,
   normalizePlatform,
   platformMeta,
+  PLATFORM_IDS,
   requireEnabledPlatform,
 } from '../src/platforms';
 import { sanitizeProducts, saveCollectedProduct } from './product-service';
@@ -34,12 +49,16 @@ import { ShopService } from './shop-service';
 import { AgentService } from './agent-service';
 import { BridgeSetup, ensureBrowserReady } from './bridge-setup';
 import { exportBrowserExtension } from './browser-installation';
-import { exportProductFiles } from './workbook-export';
+import { exportProductFiles, productWorkbookTemplate } from './workbook-export';
 import { ShopCollector } from './shop-collector';
 import { TaobaoCollector } from './platforms/taobao-collector';
+import { DouyinCollector } from './douyin-collector';
+import { attributeSheetWorkbook } from './douyin-attribute-sheet';
+import { fetchCategoryAttributes } from './douyin-attribute-service';
+import { DouyinApiDraft } from './platforms/douyin-api-draft';
 import { AppUpdater } from './app-updater';
 import { prepareAutomaticInstall, acknowledgeAutomaticInstall } from './auto-install';
-import { isTaobaoProduct, safeImageName } from '../src/domain';
+import { isTaobaoProduct } from '../src/domain';
 import type {
   AgentConfigInput,
   Asset,
@@ -82,8 +101,9 @@ let shopLoginBusy = false;
 let lastLoginShopId = '';
 let collector: ShopCollector;
 let taobaoCollector: TaobaoCollector;
+let douyinCollector: DouyinCollector;
 /** 当前活动的采集器：按店铺平台在 collection:list 时切换。 */
-let activeCollector: ShopCollector | TaobaoCollector;
+let activeCollector: ShopCollector | TaobaoCollector | DouyinCollector;
 const root = () => app.getAppPath();
 const resource = (...segments: string[]) =>
   path.join(
@@ -217,6 +237,98 @@ function handler(name: string, fn: (input: any) => any, mutation = false) {
     serial = next.then(() => {});
     return next;
   });
+}
+/** 自动自检只在「每个版本跑一次」，记录放用户数据目录，不污染业务库。 */
+function envCheckRecordPath() {
+  return path.join(app.getPath('userData'), 'env-check.json');
+}
+function readEnvCheckVersion(): string {
+  try {
+    const raw = JSON.parse(fs.readFileSync(envCheckRecordPath(), 'utf8')) as { version?: unknown };
+    return typeof raw?.version === 'string' ? raw.version : '';
+  } catch {
+    return '';
+  }
+}
+function writeEnvCheckVersion(version: string) {
+  try {
+    fs.writeFileSync(envCheckRecordPath(), JSON.stringify({ version, checkedAt: Date.now() }));
+  } catch {}
+}
+/**
+ * 环境 + 程序自身的完整体检。
+ *
+ * 环境项回答「这台电脑够不够用」，程序项回答「这套软件本身有没有坏」，
+ * 两边都合格才算真能用。verdict 取最严重的一项。
+ */
+async function envReport() {
+  const display = screen.getPrimaryDisplay();
+  const base = await collectEnvironment(app.getPath('userData'), {
+    scaleFactor: display.scaleFactor,
+    width: display.size.width,
+    height: display.size.height,
+  });
+  const appItems = await collectAppHealth({
+    resourceRoot: resource(),
+    version: app.getVersion(),
+    electron: process.versions.electron ?? '',
+    packaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    userDataPath: app.getPath('userData'),
+    storeReady: store !== null,
+    enabledPlatforms: PLATFORM_IDS.filter((id) => platformMeta(id).enabled),
+    parseWorkbook,
+  });
+  const items = [...appItems, ...base.items];
+  const verdict: 'ok' | 'warn' | 'fail' = items.some((one) => one.status === 'fail')
+    ? 'fail'
+    : items.some((one) => one.status === 'warn')
+      ? 'warn'
+      : 'ok';
+  return { ...base, items, verdict };
+}
+/**
+ * 等渲染进程加载完再发消息。
+ *
+ * 启动自检在 1.5 秒后就开始跑，机器慢时页面还没加载完，
+ * 这时 send 出去的事件会直接丢——用户永远看不到那份报告。
+ */
+async function waitForRenderer(timeoutMs = 15000): Promise<boolean> {
+  const target = window;
+  if (!target || target.isDestroyed()) return false;
+  if (!target.webContents.isLoading()) return true;
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      target.webContents.removeListener('did-finish-load', done);
+      resolve(false);
+    }, timeoutMs);
+    const done = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    target.webContents.once('did-finish-load', done);
+  });
+}
+/**
+ * 首次安装或版本变化时跑一次环境自检。
+ *
+ * 静默失败：自检是护栏，不能反过来把启动搞崩。
+ */
+async function autoEnvCheck() {
+  try {
+    const version = app.getVersion();
+    if (!shouldAutoCheck(readEnvCheckVersion(), version)) return;
+    const report = await envReport();
+    // 合格就记版本，静默通过；不合格要保证真的送到界面上再记，
+    // 否则「记了版本但没弹窗」会让用户永久错过这次提示。
+    if (report.verdict === 'ok') {
+      writeEnvCheckVersion(version);
+      return;
+    }
+    if (!(await waitForRenderer())) return;
+    window?.webContents.send('env:notice', report);
+    writeEnvCheckVersion(version);
+  } catch {}
 }
 async function createWindow() {
   window = new BrowserWindow({
@@ -423,21 +535,6 @@ else {
           ] as const)
             if (typeof p.taobao[key] !== 'string' || p.taobao[key].length > 200)
               throw Error('淘宝发品设置格式不正确');
-          const known = new Map(store.all<Asset>('assets').map((a) => [a.id, a]));
-          for (const key of ['threeToFour', 'whiteBg', 'usp'] as const) {
-            const names = original[key] || [];
-            if (
-              !Array.isArray(names) ||
-              names.length > 5 ||
-              names.some((name) => !safeImageName(name))
-            )
-              throw Error('图片清单格式不正确');
-            p[key] = [...names];
-            for (const name of names) {
-              const id = original.images?.[name]?.id;
-              if (id && known.has(id)) p.images[name] = { ...known.get(id)!, name };
-            }
-          }
         }
         return p;
       };
@@ -459,14 +556,11 @@ else {
               : [{ name: '商品资料压缩包', extensions: ['zip'] }],
           });
           if (selected.canceled || !selected.filePath) return null;
+          const shops = store.all<Shop>('shops');
           const bytes = await measureLocal('生成含图片 Excel', () =>
             exportProductFiles(
               products,
-              (p) =>
-                resource(
-                  'templates',
-                  isTaobaoProduct(p) ? '淘宝商品资料模板.xlsx' : '商品资料模板.xlsx',
-                ),
+              (p) => resource('templates', productWorkbookTemplate(p, shops)),
               assetsDir(),
             ),
           );
@@ -529,7 +623,183 @@ else {
         return net.fetch(pathToFileURL(path.join(assetsDir(), id)).toString());
       });
       handler('workspace:load', workspace);
+      /**
+       * 严格只读入口：只将内部店铺 ID 交给抖店 runtime 的固定探针。
+       * 不建立 bridge、不登录、不导航、不触发任何 store 写入。
+       */
+      handler('douyin:probe-visible-brand', async (input: unknown) => {
+        const shopId =
+          input &&
+          typeof input === 'object' &&
+          typeof (input as { shopId?: unknown }).shopId === 'string'
+            ? (input as { shopId: string }).shopId.trim()
+            : '';
+        if (!shopId || shopId.length > 128)
+          return { status: 'unavailable' as const, reason: '店铺编号无效' };
+        const shop = store.all<Shop>('shops').find((current) => current.id === shopId);
+        if (!shop || normalizePlatform(shop.platform) !== 'douyin')
+          return { status: 'unavailable' as const, reason: '所选店铺不是已保存的抖店店铺' };
+        const runtime = platforms.forShop(shop);
+        if (!runtime.probeVisibleBrand)
+          return { status: 'unavailable' as const, reason: '当前平台没有只读品牌探针' };
+        return runtime.probeVisibleBrand(shop);
+      });
+      /**
+       * 纯本地预览：读取当前 userData 的 profile 层级并计算映射，
+       * 不触碰 bridge、网络、店铺记录或任务。
+       */
+      handler('douyin:preview-category-mapping', (input: unknown) => {
+        const value = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+        const shopId = typeof value.shopId === 'string' ? value.shopId.trim() : '';
+        const sourcePath = typeof value.sourcePath === 'string' ? value.sourcePath : '';
+        if (!shopId || shopId.length > 128)
+          return {
+            status: 'invalid' as const,
+            sources: [],
+            errors: ['店铺编号无效'],
+            warnings: [],
+          };
+        if (sourcePath.length > 500)
+          return {
+            status: 'invalid' as const,
+            sources: [],
+            errors: ['来源类目过长'],
+            warnings: [],
+          };
+        const shop = store.all<Shop>('shops').find((current) => current.id === shopId);
+        if (!shop || normalizePlatform(shop.platform) !== 'douyin')
+          return {
+            status: 'invalid' as const,
+            sources: [],
+            errors: ['所选店铺不是已保存的抖店店铺'],
+            warnings: [],
+          };
+        const loaded = loadDouyinProfile(app.getPath('userData'), shop.id);
+        return previewDouyinCategoryMapping(
+          loaded.profile,
+          sourcePath,
+          loaded.sources,
+          loaded.warnings,
+        );
+      });
+      const douyinCategorySessions = new Map<
+        string,
+        {
+          bound: string;
+          bridge: BrowserBridge;
+          api: DouyinApiDraft;
+          categories: DouyinCategoryService;
+        }
+      >();
+      const douyinCategorySession = async (input: unknown) => {
+        if (typeof input !== 'string' || !input.trim()) throw Error('请先选择抖店店铺');
+        const shop = store.all<Shop>('shops').find((item) => item.id === input.trim());
+        if (!shop || normalizePlatform(shop.platform) !== 'douyin')
+          throw Error('找不到所选抖店店铺');
+        const bound = DouyinApiDraft.boundShopId(shop);
+        let session = douyinCategorySessions.get(shop.id);
+        if (session?.bound !== bound) {
+          const bridge = new BrowserBridge('https://fxg.jinritemai.com/ffa/g/list');
+          const api = new DouyinApiDraft(bridge, app.getPath('userData'), async () => {});
+          session = { bound, bridge, api, categories: new DouyinCategoryService(bridge) };
+          douyinCategorySessions.set(shop.id, session);
+        }
+        await session.bridge.connect();
+        await session.api.verifyBoundShop(shop);
+        return { shop, ...session };
+      };
+      handler(
+        'douyin:attribute-sheet',
+        async (input: unknown) => {
+          const value =
+            input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+          const categoryId = typeof value.categoryId === 'string' ? value.categoryId.trim() : '';
+          const categoryPath =
+            typeof value.categoryPath === 'string' ? value.categoryPath.trim() : '';
+          if (!/^\d+$/.test(categoryId)) throw new Error('请先选择类目');
+          const { shop, api } = await douyinCategorySession(value.shopId);
+          const rows = await fetchCategoryAttributes(api, shop, categoryId);
+          const buffer = await attributeSheetWorkbook(rows, categoryPath || categoryId);
+          const safe = (categoryPath || categoryId).replace(/[\\/:*?"<>|>]/g, '_').slice(0, 60);
+          const target = path.join(app.getPath('downloads'), `抖店属性_${safe}.xlsx`);
+          fs.writeFileSync(target, buffer);
+          shell.showItemInFolder(target);
+          return {
+            path: target,
+            count: rows.length,
+            required: rows.filter((row) => row.required).length,
+          };
+        },
+        true,
+      );
       handler('browser:connection', () => bridgeSetup.start());
+      handler('env:check', () => envReport());
+      // 隔离测试：临时目录 + 零网络，只证明「离线部分没坏」。需要登录态的用例会明确标成跳过。
+      handler('test:sandbox', () =>
+        runSandboxTests({ appRoot: app.getAppPath(), userDataPath: app.getPath('userData') }),
+      );
+      /**
+       * 真店只读校验：只打开抖店商品列表页并 GET 两个只读接口，用来证明「登录态对、店铺对」。
+       * 不点按钮、不写数据，也不进任务队列。
+       */
+      handler(
+        'test:sandbox-live',
+        (shopId: unknown) => {
+          const id = typeof shopId === 'string' ? shopId.trim() : '';
+          if (!id || id.length > 128) throw Error('先选一家抖店店铺');
+          const shop = store.all<Shop>('shops').find((current) => current.id === id);
+          if (!shop || normalizePlatform(shop.platform) !== 'douyin')
+            throw Error('真店只读校验目前只接已保存的抖店店铺');
+          return runLiveReadCheck({ douyinShopId: shop.douyinShopId });
+        },
+        true,
+      );
+      /** 串店防护反向验证：只读同一份数据，拿假编号证明「不一致会被拦」。 */
+      handler(
+        'test:sandbox-identity',
+        (shopId: unknown) => {
+          const id = typeof shopId === 'string' ? shopId.trim() : '';
+          if (!id || id.length > 128) throw Error('先选一家抖店店铺');
+          const shop = store.all<Shop>('shops').find((current) => current.id === id);
+          if (!shop || normalizePlatform(shop.platform) !== 'douyin')
+            throw Error('串店反向验证目前只接已保存的抖店店铺');
+          return runIdentityGuardCheck({ douyinShopId: shop.douyinShopId });
+        },
+        true,
+      );
+      /** 真店建草稿 → 读回 → 删除：会写后台，必须由用户在页面上确认后再触发。 */
+      let lastDraftCheckAt = 0;
+      handler(
+        'test:sandbox-draft',
+        (shopId: unknown) => {
+          const id = typeof shopId === 'string' ? shopId.trim() : '';
+          if (!id || id.length > 128) throw Error('先选一家抖店店铺');
+          const shop = store.all<Shop>('shops').find((current) => current.id === id);
+          if (!shop || normalizePlatform(shop.platform) !== 'douyin')
+            throw Error('建草稿校验目前只接已保存的抖店店铺');
+          DouyinApiDraft.boundShopId(shop);
+          // 这一步会在后台真建草稿：即使 UI 被连点或被脚本误调，也别一次产生好几条。
+          const now = Date.now();
+          if (now - lastDraftCheckAt < 30_000)
+            throw Error('建草稿校验 30 秒内只能跑一次，避免误触产生多条草稿');
+          lastDraftCheckAt = now;
+          return runDraftLifecycleCheck({ shop, directory: app.getPath('userData') });
+        },
+        true,
+      );
+      handler('test:sandbox-report', (report: unknown) =>
+        typeof report === 'object' && report ? sandboxReportText(report as never) : '',
+      );
+      handler('app:open-repository', () => shell.openExternal(REPOSITORY_URL), true);
+      handler('categories:query', async (input: unknown) => {
+        const value = (input || {}) as { kind?: unknown; id?: unknown; shopId?: unknown };
+        const kind = String(value.kind || '');
+        if (!['roots', 'children', 'detail'].includes(kind)) throw Error('类目请求参数不正确');
+        const { categories } = await douyinCategorySession(value.shopId);
+        if (kind === 'roots') return categories.roots();
+        if (kind === 'children') return categories.children(Number(value.id || 0));
+        return categories.detail(Number(value.id || 0));
+      });
       handler(
         'browser:export-extension',
         async () => {
@@ -672,6 +942,25 @@ else {
                 normalizePlatform(current.platform) === 'taobao',
             ),
       );
+      // 抖店与拼多多/淘宝同一套语义（读在售列表 → 勾选导出含图 Excel）。
+      // 导出用的是抖店版商品资料模板，所以模板路径与缓存目录都要传进去。
+      douyinCollector = new DouyinCollector(
+        path.join(app.getPath('userData'), 'collection-cache'),
+        resource('templates', '抖店商品资料模板.xlsx'),
+        decryptShopPassword,
+        (state) => {
+          if (window && !window.isDestroyed()) window.webContents.send('collection:changed', state);
+        },
+        (shop) =>
+          store
+            .all<Shop>('shops')
+            .some(
+              (current) =>
+                current.id === shop.id &&
+                current.updatedAt === shop.updatedAt &&
+                normalizePlatform(current.platform) === 'douyin',
+            ),
+      );
       activeCollector = collector;
       handler('collection:state', () => activeCollector.state);
       handler('collection:cancel', () => activeCollector.cancel());
@@ -681,10 +970,18 @@ else {
           guardAgent();
           if (runner.isActive) throw Error('请等待当前商品任务结束，再采集店铺');
           const shop = store.all<Shop>('shops').find((s) => s.id === id);
-          if (!shop?.credentialsSaved) throw Error('请先到店铺管理保存账号密码');
+          const platform = normalizePlatform(shop?.platform);
+          // 抖店采集只读已登录的浏览器，不需要保存密码；拼多多/淘宝要驱动登录，仍然强制。
+          if (!shop) throw Error('没有找到这家店铺');
+          if (!shop.credentialsSaved && platform !== 'douyin')
+            throw Error('请先到店铺管理保存账号密码');
           requireEnabledPlatform(shop.platform);
           activeCollector =
-            normalizePlatform(shop.platform) === 'taobao' ? taobaoCollector : collector;
+            platform === 'taobao'
+              ? taobaoCollector
+              : platform === 'douyin'
+                ? douyinCollector
+                : collector;
           return activeCollector.list(shop);
         },
         true,
@@ -734,12 +1031,14 @@ else {
         async (input: { shopId: string; ids: string[] }) => {
           guardAgent();
           if (runner.isActive) throw Error('请等待当前商品任务结束，再采集店铺商品');
+          if (activeCollector === douyinCollector)
+            throw Error('抖店的店铺商品采集目前只支持导出 Excel，暂不支持存入商品库');
           if (
             activeCollector !== collector ||
             !input?.shopId ||
             input.shopId !== collector.state.shopId
           )
-            throw Error('来源店铺已变化，请重新读取拼多多在售列表');
+            throw Error('来源店铺已变化，请重新读取该店铺的在售列表');
           const shopId = input.shopId;
           const existing = new Set(
             store
@@ -771,6 +1070,26 @@ else {
         async (raw: ShopInput) => {
           guardAgent();
           await shopService.save(raw);
+          return workspace();
+        },
+        true,
+      );
+      handler(
+        'shops:remove',
+        (id: unknown) => {
+          guardAgent();
+          if (typeof id !== 'string' || !id) throw Error('店铺参数不正确');
+          if (runner.isActive) throw Error('请先停止商品任务，再删除店铺');
+          const collecting = activeCollector?.state;
+          if (
+            collecting &&
+            collecting.shopId === id &&
+            ['listing', 'exporting'].includes(collecting.status)
+          )
+            throw Error('正在采集这家店，请先停止采集，再删除店铺');
+          if (!store.all<Shop>('shops').some((shop) => shop.id === id))
+            throw Error('店铺不存在，可能已经被删除');
+          store.deleteShop(id);
           return workspace();
         },
         true,
@@ -834,7 +1153,10 @@ else {
           if (!input || typeof input.id !== 'string' || !['relogin', 'check'].includes(input.mode))
             throw new Error('登录参数不正确');
           const shop = store.all<Shop>('shops').find((s) => s.id === input.id);
-          if (!shop?.credentialsSaved) throw new Error('请先保存店铺账号密码');
+          // 抖店手机号走短信验证码：密码本来就不存，登录态靠浏览器，不能被「未保存密码」挡住。
+          const loginPlatform = shop ? normalizePlatform(shop.platform) : 'pdd';
+          const smsLogin = loginPlatform === 'douyin' && shop?.loginMode === 'sms';
+          if (!shop?.credentialsSaved && !smsLogin) throw new Error('请先保存店铺账号密码');
           requireEnabledPlatform(shop.platform);
           if (input.mode === 'check' && lastLoginShopId !== shop.id)
             throw new Error('请先开始该店铺的重新登录');
@@ -868,17 +1190,39 @@ else {
               emit();
             });
             result.status = 'succeeded';
+            const platformNow = normalizePlatform(shop.platform);
             // 核对通过即落库：以后只比后台编号，不再依赖页面文字怎么渲染。
             const bound =
               anchor?.mallId && anchor?.userId
                 ? store.bindShopIdentity(shop.id, { mallId: anchor.mallId, userId: anchor.userId })
                 : undefined;
+            // 抖店的唯一身份是后台 shop_id：一个手机号可能有多家店，靠它区分。
+            const douyinAnchor = anchor as { douyinShopId?: string; mallName?: string } | undefined;
+            let douyinNote = '';
+            if (platformNow === 'douyin') {
+              const boundShopId = String(douyinAnchor?.douyinShopId || '').trim();
+              if (boundShopId) {
+                try {
+                  const saved = store.bindDouyinShop(shop.id, {
+                    shopId: boundShopId,
+                    name: douyinAnchor?.mallName,
+                  });
+                  douyinNote = saved?.douyinShopId ? `；已绑定店铺编号 ${saved.douyinShopId}` : '';
+                } catch (error) {
+                  douyinNote = `；但编号 ${boundShopId} 没能绑定：${(error as Error).message}`;
+                }
+              } else {
+                douyinNote = '；后台没有返回店铺编号，任务执行前还会再核对一次';
+              }
+            }
             result.message =
-              (normalizePlatform(shop.platform) === 'taobao'
-                ? `已登录千牛并核对店铺「${shop.name}」`
-                : shop.account.includes(':')
-                  ? `已登录并核对「${shop.name}」及子账号`
-                  : `已登录并核对「${shop.name}」；后台未提供可完整核对的登录账号`) +
+              (platformNow === 'douyin'
+                ? `已核对抖店店铺「${douyinAnchor?.mallName || shop.name}」${douyinNote}`
+                : platformNow === 'taobao'
+                  ? `已登录千牛并核对店铺「${shop.name}」`
+                  : shop.account.includes(':')
+                    ? `已登录并核对「${shop.name}」及子账号`
+                    : `已登录并核对「${shop.name}」；后台未提供可完整核对的登录账号`) +
               (bound?.mallId ? `；已绑定后台店铺 ${bound.mallId}` : '');
           } catch (error) {
             result.status = error instanceof ShopLoginError ? error.loginStatus : 'failed';
@@ -1039,10 +1383,11 @@ else {
           const kind = input?.kind === 'example' ? 'example' : 'blank';
           const platform = normalizePlatform(input?.platform);
           requireEnabledPlatform(platform);
-          // 拼多多与天猫的发品表单字段不同，模板不能通用，各带一份。
+          // 拼多多、天猫、抖店的发品表单字段各不相同，模板不能通用，各带一份。
           const names: Record<string, { blank: string; example: string }> = {
             pdd: { blank: '商品资料模板.xlsx', example: '商品资料示例.xlsx' },
             taobao: { blank: '淘宝商品资料模板.xlsx', example: '淘宝商品资料示例.xlsx' },
+            douyin: { blank: '抖店商品资料模板.xlsx', example: '抖店商品资料示例.xlsx' },
           };
           const name = (names[platform] || names.pdd)[kind];
           const label = platformMeta(platform).label;
@@ -1100,6 +1445,8 @@ else {
         ]),
       );
       await createWindow();
+      // 首次安装/版本变化后自动自检：环境不合格先告诉人，别等任务跑一半才失败。
+      setTimeout(() => void autoEnvCheck(), 1500);
       await acknowledgeAutomaticInstall(
         path.join(app.getPath('userData'), 'updates'),
         app.getVersion(),

@@ -14,6 +14,7 @@ import {
   Inbox,
   LoaderCircle,
   Plus,
+  FlaskConical,
   Search,
   Settings as SettingsIcon,
   Store,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import type {
   BrowserConnectionStatus,
+  EnvCheckReport,
   Product,
   Shop,
   TaskUpdate,
@@ -37,21 +39,36 @@ import { AgentSettings } from './AgentSettings';
 import { ShopLogin } from './ShopLogin';
 import { BrowserSetup } from './BrowserSetup';
 import { Settings } from './Settings';
-import { isTaobaoProduct, lowestPrice, missingSkuImages, problems } from './domain';
+import { EnvCheckDialog } from './EnvCheck';
+import {
+  isDouyinProduct,
+  isTaobaoProduct,
+  lowestPrice,
+  missingSkuImages,
+  problems,
+} from './domain';
 import { preflightNotice } from './product-checks';
-import { DEFAULT_PLATFORM, PLATFORM_ORDER, platformMeta, type PlatformId } from './platforms';
+import {
+  DEFAULT_PLATFORM,
+  PLATFORM_ORDER,
+  normalizePlatform,
+  platformMeta,
+  type PlatformId,
+} from './platforms';
 import { productList } from './product-list';
 import { mergeWorkspace, applyTaskUpdate } from './workspace-state';
 import { TemplateDownload } from './TemplateDownload';
+import { SandboxTest } from './SandboxTest';
 import { Recognition, ShopEditor, ShopManagement, ShopPicker, Status } from './components';
 
-type Page = 'products' | 'shops' | 'tasks' | 'collection' | 'settings';
+type Page = 'products' | 'shops' | 'tasks' | 'collection' | 'settings' | 'sandbox';
 const pages: Record<Page, string> = {
   products: '商品资料',
   shops: '店铺管理',
   tasks: '执行记录',
   collection: '店铺商品采集',
   settings: '设置',
+  sandbox: '隔离测试',
 };
 const initial: Workspace = {
   products: [],
@@ -97,6 +114,7 @@ export default function App() {
   const [savingTemplate, setSavingTemplate] = useState<'blank' | 'example' | null>(null);
   const [templatePlatform, setTemplatePlatform] = useState<PlatformId>(DEFAULT_PLATFORM);
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [envNotice, setEnvNotice] = useState<EnvCheckReport | null>(null);
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
   const [notesSeenVersion, setNotesSeenVersion] = useState(() => {
     try {
@@ -238,6 +256,10 @@ export default function App() {
     restoredProgress.current = true;
     if (progress.active) setProgressOpen(true);
   }, [loading, !!progress.active]);
+  // 主进程在「首次安装 / 版本变化」后自动自检，不合格就直接弹出来，别等任务失败。
+  useEffect(() => {
+    return window.desktop.onEnvNotice((report) => setEnvNotice(report));
+  }, []);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(''), 5500);
@@ -414,7 +436,10 @@ export default function App() {
                 },
                 {
                   title: '系统',
-                  items: [{ id: 'settings', Icon: SettingsIcon }],
+                  items: [
+                    { id: 'settings', Icon: SettingsIcon },
+                    { id: 'sandbox', Icon: FlaskConical },
+                  ],
                 },
               ] as const
             ).map((group) => (
@@ -698,9 +723,19 @@ export default function App() {
                       </thead>
                       <tbody>
                         {rows.map((p) => {
-                          const issues = problems(p);
-                          const missingImages = missingSkuImages(p).length;
-                          const platform = platformMeta(isTaobaoProduct(p) ? 'taobao' : 'pdd');
+                          const shopFor =
+                            data.shops.find((s) => s.id === p.shopId) ||
+                            data.shops.find((s) => s.name.trim() === p.expectedShop.trim());
+                          const target: PlatformId = shopFor
+                            ? normalizePlatform(shopFor.platform)
+                            : isDouyinProduct(p)
+                              ? 'douyin'
+                              : isTaobaoProduct(p)
+                                ? 'taobao'
+                                : 'pdd';
+                          const issues = problems(p, target);
+                          const missingImages = missingSkuImages(p, target).length;
+                          const platform = platformMeta(target);
                           const enabled = platform.enabled;
                           const image = p.images[p.main[0]];
                           return (
@@ -877,6 +912,7 @@ export default function App() {
               }}
             />
           ) : null}
+          {page === 'sandbox' ? <SandboxTest shops={data.shops} /> : null}
           {page === 'shops' ? (
             <ShopManagement
               shops={data.shops}
@@ -888,6 +924,22 @@ export default function App() {
               }}
               onEdit={setShopEditor}
               onLogin={setLoginShop}
+              onRemove={async (shop) => {
+                if (
+                  !window.confirm(
+                    `删除店铺「${shop.name}」？\n只删这条店铺记录，商品资料与执行记录都会保留。`,
+                  )
+                )
+                  return;
+                try {
+                  const next = await window.desktop.removeShop(shop.id);
+                  acceptWorkspace(next);
+                  // 删的正好是当前选中的店：挪到还剩下的第一家，别停在已删除的记录上。
+                  if (shop.id === activeShopId) setActiveShopId(next.shops[0]?.id ?? '');
+                } catch (error) {
+                  window.alert((error as Error).message);
+                }
+              }}
               disabled={!!fatal || loading || running}
             />
           ) : null}
@@ -968,6 +1020,16 @@ export default function App() {
         />
       ) : null}
       {agentSettings ? <AgentSettings onClose={() => setAgentSettings(false)} /> : null}
+      {envNotice ? (
+        <EnvCheckDialog
+          report={envNotice}
+          onClose={() => setEnvNotice(null)}
+          onBrowserSetup={() => {
+            setEnvNotice(null);
+            showBrowserSetup();
+          }}
+        />
+      ) : null}
       {notice ? (
         <div className="toast" role="status">
           <CircleHelp size={16} />
@@ -981,6 +1043,7 @@ export default function App() {
         <Recognition
           initial={pending}
           existing={data.products}
+          shops={data.shops}
           onClose={() => setPending(null)}
           onSaved={async () => {
             await refresh();

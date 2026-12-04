@@ -1,13 +1,13 @@
-﻿:root {
+:root {
   --bg: #f5f6f8;
   --surface: #fff;
   --sidebar: #f0f2f6;
   --ink: #252d3b;
   --muted: #626d7e;
   --line: #e0e5ec;
-  --primary: #3154bd;
-  --primary-hover: #24439f;
-  --soft: #edf2ff;
+  --primary: #24705f;
+  --primary-hover: #1b5a4c;
+  --soft: #eaf3f0;
   --green: #276a47;
   --green-bg: #eef7f1;
   --amber: #875710;
@@ -452,6 +452,22 @@
   gap: 8px;
   font-variant-numeric: tabular-nums;
 }
+.collection-pagination-controls > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.collection-pagination select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .collection-batch-bar {
   position: sticky;
   bottom: 0;
@@ -816,6 +832,22 @@
 .execution-step.interrupted {
   color: var(--amber);
 }
+.retry-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eef2fb;
+  color: var(--primary);
+  font-size: 11px;
+  font-style: normal;
+}
+.execution-summary {
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 @media (max-width: 1050px) {
   .execution-layout {
     grid-template-columns: 220px minmax(0, 1fr);
@@ -883,7 +915,7 @@ textarea:focus-visible,
 [tabindex]:focus-visible,
 select:focus-visible,
 summary:focus-visible {
-  outline: 2px solid #3154bd;
+  outline: 2px solid #24705f;
   outline-offset: 2px;
 }
 h1,
@@ -1176,6 +1208,14 @@ main {
 .text-button:hover {
   text-decoration: underline;
 }
+/* 删除这类不可撤销的操作：用警示色，但保持文字按钮的轻量感。 */
+.text-button.danger {
+  color: #b42318;
+  margin-left: 10px;
+}
+.text-button.danger:hover {
+  color: #912018;
+}
 .icon-button {
   display: inline-flex;
   justify-content: center;
@@ -1383,7 +1423,7 @@ main {
   box-shadow: none;
 }
 .search:focus-within {
-  outline: 2px solid #3154bd;
+  outline: 2px solid #24705f;
   outline-offset: 2px;
 }
 .filters {
@@ -3897,9 +3937,9 @@ textarea {
   --ink-2: #5b6472;
   --ink-3: #8a93a1;
   /* 涓€涓搧鐗岃壊 */
-  --brand: #3154bd;
-  --brand-press: #24439f;
-  --brand-soft: #e9eefa;
+  --brand: #24705f;
+  --brand-press: #1b5a4c;
+  --brand-soft: #eaf3f0;
   /* 鐘舵€佸彧鍋氬皬鐐逛笌鎻忚竟 */
   --ok: #276a47;
   --warn: #875710;
@@ -5014,4 +5054,194 @@ summary:focus-visible,
   display: flex;
   flex: none;
   gap: 8px;
+}
+
+/* 运行环境自检（设置页） */
+.env-check-list {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.env-check-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #dfe3ea);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+
+.env-check-item.warn {
+  border-color: #e6d3a3;
+  background: var(--warn-soft, #fdf6e7);
+}
+
+.env-check-item.fail {
+  border-color: #e7bdbd;
+  background: #fdf1f1;
+}
+
+.env-check-mark {
+  display: inline-flex;
+  margin-top: 2px;
+  color: var(--primary, #24705f);
+}
+
+.env-check-item.warn .env-check-mark {
+  color: var(--warn, #875710);
+}
+
+.env-check-item.fail .env-check-mark {
+  color: #b3392f;
+}
+
+.env-check-line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 2px;
+  font-size: 13px;
+}
+
+.env-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--soft, #eaf3f0);
+  color: var(--primary, #24705f);
+}
+
+.env-tag.warn {
+  background: #f6e7c6;
+  color: var(--warn, #875710);
+}
+
+.env-tag.fail {
+  background: #f7d9d6;
+  color: #b3392f;
+}
+
+.env-check-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted, #5b6675);
+}
+
+.env-check-error {
+  margin: 0 0 8px;
+  color: #b3392f;
+  font-size: 13px;
+}
+/* 隔离测试页：结果列表与状态色，跟环境自检保持同一套口径 */
+.sandbox-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+.sandbox-verdict {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #d7e3dd;
+  background: #f2f8f5;
+  color: #1b5a4c;
+  font-weight: 600;
+}
+.sandbox-verdict.fail {
+  border-color: #f3c6c2;
+  background: #fdf3f2;
+  color: #b42318;
+}
+.sandbox-group-title {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #5b6675;
+}
+.sandbox-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sandbox-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e4e8ee;
+  border-radius: 10px;
+  background: #fff;
+}
+.sandbox-item.pass > svg {
+  color: #24705f;
+}
+.sandbox-item.fail {
+  border-color: #f3c6c2;
+  background: #fffafa;
+}
+.sandbox-item.fail > svg {
+  color: #b42318;
+}
+.sandbox-item.skip > svg {
+  color: #9aa4b2;
+}
+.sandbox-copy {
+  min-width: 0;
+  flex: 1;
+}
+.sandbox-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.sandbox-title strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #24705f;
+}
+.sandbox-level,
+.sandbox-state {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid #dfe4ea;
+  color: #5b6675;
+  background: #f7f9fb;
+}
+.sandbox-state.pass {
+  border-color: #cfe3da;
+  background: #eef7f2;
+  color: #1b5a4c;
+}
+.sandbox-state.fail {
+  border-color: #f3c6c2;
+  background: #fdecea;
+  color: #b42318;
+}
+.sandbox-copy p {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: #475467;
+  line-height: 1.55;
+}
+.sandbox-copy details {
+  margin-top: 6px;
+}
+.sandbox-copy summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: #24705f;
+}
+.sandbox-error {
+  margin-top: 12px;
+  color: #b42318;
+  font-size: 13px;
 }

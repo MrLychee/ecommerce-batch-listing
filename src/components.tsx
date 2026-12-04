@@ -23,7 +23,11 @@ import {
   productChanges,
   resolveShopName,
   isStructuredProduct,
+  isTaobaoProduct,
+  isDouyinProduct,
   missingSkuImages,
+  shopCanLoginWithoutPassword,
+  shopNeedsPassword,
 } from './domain';
 import { accountKey, accountKind, normalizePddAccount } from './shop-account';
 import { rimDiameterLabel } from './pdd-rim';
@@ -47,6 +51,7 @@ export function Modal({
   busy = false,
   role = 'dialog',
   className = '',
+  open = true,
 }: {
   title: string;
   subtitle?: string;
@@ -57,20 +62,33 @@ export function Modal({
   busy?: boolean;
   role?: 'dialog' | 'alertdialog';
   className?: string;
+  /**
+   * 是否让这个 dialog 处于打开状态。
+   * 同一屏同时 showModal() 两个 dialog 时，后开的那个会独占输入焦点，
+   * 底下那个看起来还在，但里面所有输入框都点不进去 —— 这里统一用 open 控制。
+   */
+  open?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const subtitleId = useId();
   useEffect(() => {
-    const previous = document.activeElement;
     const d = ref.current!;
-    d.showModal();
-    d.querySelector<HTMLElement>('[data-autofocus]')?.focus();
-    return () => {
+    if (!open) {
       if (d.open) d.close();
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-    };
-  }, []);
+      return;
+    }
+    if (!d.open) d.showModal();
+    d.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+  }, [open]);
+  // 卸载时兜底关掉，避免 body 的 scroll lock 和 inert 状态残留。
+  useEffect(
+    () => () => {
+      const d = ref.current;
+      if (d?.open) d.close();
+    },
+    [],
+  );
   return (
     <dialog
       ref={ref}
@@ -128,11 +146,13 @@ const editorSections: { id: EditorSection; label: string }[] = [
 export function Recognition({
   initial,
   existing,
+  shops,
   onClose,
   onSaved,
 }: {
   initial: Product[];
   existing: Product[];
+  shops: Shop[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -154,6 +174,15 @@ export function Recognition({
   const [imageIssues, setImageIssues] = useState<string[]>([]);
   const [showImageIssues, setShowImageIssues] = useState(false);
   const p = products[index];
+  /** 这条资料要去哪家店：优先按绑定的店铺记录，其次按资料里写的店铺名。 */
+  const platformFor = (product: Product): PlatformId => {
+    const shop =
+      shops.find((s) => s.id === product.shopId) ||
+      shops.find((s) => s.name.trim() === product.expectedShop.trim());
+    if (shop) return normalizePlatform(shop.platform);
+    if (isDouyinProduct(product)) return 'douyin';
+    return isTaobaoProduct(product) ? 'taobao' : 'pdd';
+  };
   const [reviewIssues, setReviewIssues] = useState(false);
   const [closing, setClosing] = useState(false);
   const [reviewUpdates, setReviewUpdates] = useState(false);
@@ -175,11 +204,11 @@ export function Recognition({
   };
   const kept = products.filter((product) => choiceFor(product) !== 'skip');
   const missingImageCount = kept.reduce(
-    (count, product) => count + missingSkuImages(product).length,
+    (count, product) => count + missingSkuImages(product, platformFor(product)).length,
     0,
   );
   const reports = products
-    .map((product, index) => ({ product, index, issues: problems(product) }))
+    .map((product, index) => ({ product, index, issues: problems(product, platformFor(product)) }))
     .filter((report) => choiceFor(report.product) !== 'skip' && report.issues.length);
   const issues = reports.find((report) => report.index === index)?.issues || [];
   const incomplete = reports.length;
@@ -370,6 +399,7 @@ export function Recognition({
       <Modal
         title="编辑商品资料"
         className="product-editor-modal"
+        open={!closing}
         subtitle={`${products.length} 件商品 · ${products.reduce((n, p) => n + p.skus.length, 0)} 个组合${incomplete ? ` · ${incomplete} 件待补充` : missingImageCount ? ` · ${missingImageCount} 个组合未添加规格图` : ' · 本机检查通过'}`}
         wide
         onClose={requestClose}
@@ -415,7 +445,8 @@ export function Recognition({
                     onClick={() => {
                       const next = products.findIndex(
                         (product) =>
-                          choiceFor(product) !== 'skip' && missingSkuImages(product).length,
+                          choiceFor(product) !== 'skip' &&
+                          missingSkuImages(product, platformFor(product)).length,
                       );
                       if (next >= 0) setIndex(next);
                       chooseSection('skus');
@@ -465,9 +496,13 @@ export function Recognition({
                 <strong>{item.title || '商品标题待填写'}</strong>
                 <span>{item.code || '商品编码待填写'}</span>
                 <Status
-                  complete={!problems(item).length && !missingSkuImages(item).length}
+                  complete={
+                    !problems(item, platformFor(item)).length &&
+                    !missingSkuImages(item, platformFor(item)).length
+                  }
                   note={
-                    !problems(item).length && missingSkuImages(item).length
+                    !problems(item, platformFor(item)).length &&
+                    missingSkuImages(item, platformFor(item)).length
                       ? '规格图待确认'
                       : undefined
                   }
@@ -507,11 +542,13 @@ export function Recognition({
                   {id === 'skus' ? (
                     <span
                       className={
-                        missingSkuImages(p).length ? 'editor-tab-count warning' : 'editor-tab-count'
+                        missingSkuImages(p, platformFor(p)).length
+                          ? 'editor-tab-count warning'
+                          : 'editor-tab-count'
                       }
                     >
-                      {missingSkuImages(p).length
-                        ? `${missingSkuImages(p).length} 缺图`
+                      {missingSkuImages(p, platformFor(p)).length
+                        ? `${missingSkuImages(p, platformFor(p)).length} 缺图`
                         : p.skus.length}
                     </span>
                   ) : null}
@@ -571,6 +608,12 @@ export function Recognition({
                       />
                       {key === 'brand' ? (
                         <p className="quiet-note">可留空，选店后确认品牌及资质。</p>
+                      ) : null}
+                      {key === 'code' ? (
+                        <p className="quiet-note">
+                          必填，同一份资料里不能重复。拼多多的商品货号（out_goods_sn）用它；抖店后台的「商家编码」在每条
+                          SKU 各自的「商品编码」里（选填），不共用这个号码。
+                        </p>
                       ) : null}
                       {key === 'category' ? (
                         <p className="quiet-note">
@@ -744,6 +787,7 @@ export function Recognition({
                 {isStructuredProduct(p) ? (
                   <SkuEditor
                     product={p}
+                    platform={platformFor(p)}
                     disabled={busy}
                     pricingFields={extraFields
                       .filter(([key]) => key === 'reference' || key === 'discount')
@@ -911,7 +955,7 @@ export function Recognition({
                   </>
                 ) : null}
               </section>
-              {!issues.length && !missingSkuImages(p).length ? (
+              {!issues.length && !missingSkuImages(p, platformFor(p)).length ? (
                 <div className="complete-note">
                   <CheckCircle2 size={16} />
                   本机检查通过，保存后可选择店铺；后台规则仍需核验。
@@ -1156,6 +1200,7 @@ export function ShopManagement({
   onAdd,
   onEdit,
   onLogin,
+  onRemove,
   disabled,
 }: {
   shops: Shop[];
@@ -1164,6 +1209,7 @@ export function ShopManagement({
   onAdd: (platform: PlatformId) => void;
   onEdit: (shop: Shop) => void;
   onLogin: (shop: Shop) => void;
+  onRemove: (shop: Shop) => void;
   disabled: boolean;
 }) {
   const [search, setSearch] = useState('');
@@ -1234,7 +1280,17 @@ export function ShopManagement({
             <div className="button-group">
               <button
                 className="button"
-                disabled={!current?.credentialsSaved || disabled || !meta.enabled}
+                disabled={
+                  !current ||
+                  disabled ||
+                  !meta.enabled ||
+                  (!current.credentialsSaved &&
+                    !shopCanLoginWithoutPassword(
+                      String(current.platform || ''),
+                      current.account,
+                      current.loginMode,
+                    ))
+                }
                 onClick={() => current && onLogin(current)}
               >
                 <LogIn size={15} />
@@ -1327,7 +1383,15 @@ export function ShopManagement({
                       <td>
                         <span className="saved-credential">
                           <ShieldCheck size={13} />
-                          {shop.credentialsSaved ? '密码已保存' : '待补充密码'}
+                          {shop.credentialsSaved
+                            ? '密码已保存'
+                            : shopCanLoginWithoutPassword(
+                                  String(shop.platform || ''),
+                                  shop.account,
+                                  shop.loginMode,
+                                )
+                              ? '短信登录 · 靠浏览器登录态'
+                              : '待补充密码'}
                         </span>
                       </td>
                       <td className="align-right">
@@ -1340,6 +1404,17 @@ export function ShopManagement({
                           }}
                         >
                           编辑
+                        </button>
+                        <button
+                          className="text-button danger"
+                          disabled={disabled || !meta.enabled}
+                          title="只删除这条店铺记录，商品资料与执行记录不动"
+                          onClick={() => {
+                            onSelect(shop.id);
+                            onRemove(shop);
+                          }}
+                        >
+                          删除
                         </button>
                       </td>
                     </tr>
@@ -1440,6 +1515,8 @@ export function ShopEditor({
     plain: '',
   }[kind];
   const accountHint = [normalizeNotice, kindNotice].filter(Boolean).join(' · ');
+  // 抖店用手机号时只能短信验证码登录，后台也是按 sms 存的，这里就别再要密码了。
+  const douyinSms = !shopNeedsPassword(chosenPlatform, account);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -1450,7 +1527,9 @@ export function ShopEditor({
         ...form,
         name,
         account,
+        password: douyinSms ? '' : form.password,
         platform: chosenPlatform,
+        ...(chosenPlatform === 'douyin' ? { loginMode: douyinSms ? 'sms' : 'password' } : {}),
       });
       setForm((f) => ({ ...f, password: '' }));
       // 服务端会把账号归一化，回查必须按归一化键，不能拿原文比。
@@ -1468,7 +1547,12 @@ export function ShopEditor({
   };
   return (
     <>
-      <Modal title={initial ? '编辑店铺' : '添加店铺'} onClose={requestClose} busy={busy}>
+      <Modal
+        title={initial ? '编辑店铺' : '添加店铺'}
+        onClose={requestClose}
+        busy={busy}
+        open={!closing}
+      >
         <form ref={formRef} onSubmit={submit}>
           <div className="modal-body shop-form compact-shop-form">
             <div className="shop-form-platform">
@@ -1535,18 +1619,24 @@ export function ShopEditor({
                   onChange={(e) => setForm((f) => ({ ...f, account: e.target.value }))}
                 />
               </label>
-              <label>
-                登录密码
-                <input
-                  value={form.password}
-                  type="password"
-                  required={!initial || initial.account !== form.account}
-                  maxLength={256}
-                  autoComplete="new-password"
-                  placeholder={initial ? '留空保留已保存密码' : '填写该账号的登录密码'}
-                  onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                />
-              </label>
+              {douyinSms ? (
+                <p className="quiet-note" id="douyin-sms-note">
+                  手机号登录用短信验证码，不用密码：执行时会打开浏览器，点「发送验证码」后由你输入验证码。
+                </p>
+              ) : (
+                <label>
+                  登录密码
+                  <input
+                    value={form.password}
+                    type="password"
+                    required={!initial || initial.account !== form.account}
+                    maxLength={256}
+                    autoComplete="new-password"
+                    placeholder={initial ? '留空保留已保存密码' : '填写该账号的登录密码'}
+                    onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                  />
+                </label>
+              )}
             </fieldset>
             {accountHint || !initial ? (
               <p className="quiet-note" id="account-format">
@@ -1559,12 +1649,20 @@ export function ShopEditor({
                 ；核对时比较这两个编号，不再看页面文字。 更换登录账号后需重新登录核对一次。
               </p>
             ) : null}
+            {douyinSms ? (
+              <p className="quiet-note">
+                同一手机号可以存多家抖店：每家单独一条记录，靠「核对登录」按浏览器当前店铺记住编号；
+                两家都还没核对过时会先挡住第二条，避免之后互相抢。
+              </p>
+            ) : null}
             <p className="quiet-note">
-              {encryptionAvailable
-                ? initial
-                  ? '密码由系统加密保存；留空保留原密码，更换账号需重填。'
-                  : '密码由系统加密保存在本机，列表中不会显示。'
-                : '系统加密服务不可用，暂时无法保存新密码。'}
+              {douyinSms
+                ? '本机不保存这个账号的密码；登录状态靠浏览器里的抖店后台。'
+                : encryptionAvailable
+                  ? initial
+                    ? '密码由系统加密保存；留空保留原密码，更换账号需重填。'
+                    : '密码由系统加密保存在本机，列表中不会显示。'
+                  : '系统加密服务不可用，暂时无法保存新密码。'}
             </p>
           </div>
           <footer className="modal-foot">
@@ -1723,7 +1821,9 @@ export function ShopPicker({
               })}
             </div>
           ) : (
-            <p>点击“添加店铺”保存账号密码，完成后会回到这里并选中新店铺。</p>
+            <p>
+              点击“添加店铺”保存账号（抖店手机号用短信验证码，不用密码），完成后会回到这里并选中新店铺。
+            </p>
           )}
           <div className="connection-note">
             <AlertCircle size={16} />

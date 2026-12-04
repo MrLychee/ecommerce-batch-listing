@@ -18,7 +18,7 @@ import {
   Store,
 } from 'lucide-react';
 import { Modal } from './components';
-import { normalizePlatform } from './platforms';
+import { normalizePlatform, platformMeta } from './platforms';
 import type { CollectionState, Shop, ShopGoods } from './types';
 
 const empty: CollectionState = {
@@ -68,9 +68,12 @@ export function ShopCollection({
   const [query, setQuery] = useState('');
   const search = useDeferredValue(query.trim().toLowerCase());
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState(false);
+  const [waited, setWaited] = useState(0);
+  const startedAt = useRef(0);
   const previous = useRef(empty);
   useEffect(() => {
     let alive = true;
@@ -98,15 +101,31 @@ export function ShopCollection({
       off();
     };
   }, []);
+  // 读取阶段显示秒数：卡住时至少能看出"已经等了多久"，而不是像死机。
+  useEffect(() => {
+    if (state.status !== 'listing') {
+      startedAt.current = 0;
+      setWaited(0);
+      return;
+    }
+    if (!startedAt.current) startedAt.current = Date.now();
+    const timer = setInterval(
+      () => setWaited(Math.floor((Date.now() - (startedAt.current || Date.now())) / 1000)),
+      1000,
+    );
+    return () => clearInterval(timer);
+  }, [state.status]);
+  const wake = state.status === 'listing' && waited >= 3 ? `（已等待 ${waited} 秒）` : '';
   const active = ['listing', 'exporting'].includes(state.status),
     busy = active || requesting;
-  const choices = shops.filter((s) => normalizePlatform(s.platform) === 'pdd');
+  // 三家后台都支持「读在售列表 → 勾选导出」，所以按平台是否开放来筛，不再写死拼多多。
+  const choices = shops.filter((s) => platformMeta(s.platform).enabled);
   const filtered = state.goods.filter(
     (g) => !search || g.title.toLowerCase().includes(search) || g.goodsId.includes(search),
   );
-  const lastPage = Math.max(0, Math.ceil(filtered.length / 50) - 1),
+  const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1),
     current = Math.min(page, lastPage);
-  const rows = filtered.slice(current * 50, current * 50 + 50);
+  const rows = filtered.slice(current * pageSize, current * pageSize + pageSize);
   const allChecked = !!rows.length && rows.every((g) => selected.has(g.goodsId));
   const toggle = (ids: string[], checked: boolean) =>
     setSelected((old) => {
@@ -126,7 +145,11 @@ export function ShopCollection({
       previous.current = next;
       setState(next);
     } catch (e) {
-      setError((e as Error).message);
+      const message = (e as Error).message;
+      setError(message);
+      // 主进程已经把失败写进 state，但界面也可能在事件到达前就收到 reject：
+      // 这里再兜一次，保证不会停在「读取中」。
+      setState((current) => ({ ...current, status: 'error', message }));
     } finally {
       setRequesting(false);
     }
@@ -172,7 +195,9 @@ export function ShopCollection({
       <div className="page-heading collection-heading">
         <div>
           <h1>店铺商品采集</h1>
-          <p>勾选拼多多在售商品存入资料库，也可以导出含图 Excel。</p>
+          <p>
+            勾选在售商品导出成 Excel（拼多多、淘宝可同时存入资料库，抖店出 Excel 并下载商品图）。
+          </p>
         </div>
         <span className="collection-format">
           <FileSpreadsheet size={17} aria-hidden="true" />
@@ -192,9 +217,7 @@ export function ShopCollection({
               disabled={busy || disabled || !choices.length}
               onChange={(e) => void load(e.target.value)}
             >
-              <option value="">
-                {choices.length ? '选择来源拼多多店铺' : '请先添加拼多多店铺'}
-              </option>
+              <option value="">{choices.length ? '选择来源店铺' : '请先添加店铺'}</option>
               {choices.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -268,7 +291,10 @@ export function ShopCollection({
           {reading && hasGoods ? (
             <div className="collection-notice" role="status">
               <LoaderCircle size={16} className="spin" aria-hidden="true" />
-              <span>{state.message}</span>
+              <span>
+                {state.message}
+                {wake}
+              </span>
               <button className="text-button" onClick={cancel}>
                 停止读取
               </button>
@@ -379,6 +405,7 @@ export function ShopCollection({
                                   alt=""
                                   loading="lazy"
                                   decoding="async"
+                                  referrerPolicy="no-referrer"
                                   onLoad={(e) => {
                                     e.currentTarget.dataset.loaded = 'true';
                                   }}
@@ -439,7 +466,10 @@ export function ShopCollection({
                   ))}
                 </div>
                 <div className="collection-loading-copy">
-                  <p role="status">{state.message || '正在读取店铺商品…'}</p>
+                  <p role="status">
+                    {state.message || '正在读取店铺商品…'}
+                    {wake}
+                  </p>
                   <button className="text-button" onClick={cancel}>
                     停止读取
                   </button>
@@ -475,7 +505,7 @@ export function ShopCollection({
                         ? '可以重新读取，或切换另一家来源店铺。'
                         : choices.length
                           ? '在上方选择来源店铺，读取在售商品后，勾选需要采集的商品。'
-                          : '先在店铺管理中保存拼多多账号，再勾选要采集的商品。')}
+                          : '先在店铺管理中保存店铺账号，再勾选要采集的商品。')}
                 </p>
                 <div className="collection-empty-actions">
                   {emptyFailure ? (
@@ -505,7 +535,7 @@ export function ShopCollection({
                   ) : !choices.length ? (
                     <button className="button primary" disabled={busy || disabled} onClick={onAdd}>
                       <Plus size={16} aria-hidden="true" />
-                      添加拼多多店铺
+                      添加店铺
                     </button>
                   ) : null}
                 </div>
@@ -524,29 +554,46 @@ export function ShopCollection({
                 {search ? `找到 ${filtered.length} 件商品` : `共 ${state.goods.length} 件商品`}
                 {lastPage > 0 ? ' · 勾选跨页保留' : ''}
               </span>
-              {lastPage > 0 ? (
-                <div>
-                  <button
-                    className="icon-button"
-                    aria-label="上一页商品"
-                    disabled={busy || !current}
-                    onClick={() => setPage(current - 1)}
-                  >
-                    <ChevronLeft size={17} aria-hidden="true" />
-                  </button>
-                  <span>
-                    {current + 1} / {lastPage + 1}
-                  </span>
-                  <button
-                    className="icon-button"
-                    aria-label="下一页商品"
-                    disabled={busy || current === lastPage}
-                    onClick={() => setPage(current + 1)}
-                  >
-                    <ChevronRight size={17} aria-hidden="true" />
-                  </button>
-                </div>
-              ) : null}
+              <div className="collection-pagination-controls">
+                <select
+                  aria-label="每页显示数量"
+                  value={pageSize}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(0);
+                  }}
+                >
+                  {[20, 50, 100].map((size) => (
+                    <option key={size} value={size}>
+                      每页 {size} 条
+                    </option>
+                  ))}
+                </select>
+                {lastPage > 0 ? (
+                  <div>
+                    <button
+                      className="icon-button"
+                      aria-label="上一页商品"
+                      disabled={busy || !current}
+                      onClick={() => setPage(current - 1)}
+                    >
+                      <ChevronLeft size={17} aria-hidden="true" />
+                    </button>
+                    <span>
+                      {current + 1} / {lastPage + 1}
+                    </span>
+                    <button
+                      className="icon-button"
+                      aria-label="下一页商品"
+                      disabled={busy || current === lastPage}
+                      onClick={() => setPage(current + 1)}
+                    >
+                      <ChevronRight size={17} aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </div>
           ) : null}
         </section>

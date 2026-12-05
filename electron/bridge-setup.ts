@@ -64,11 +64,47 @@ export async function stageBridgeRuntime(
     /* 首次或上次没复制完，下面重写。 */
   }
   await fs.promises.mkdir(path.dirname(stagedFile), { recursive: true });
-  const temp = `${stagedFile}.${process.pid}.tmp`;
-  await fs.promises.writeFile(temp, bytes);
-  await fs.promises.rm(stagedFile, { force: true });
-  await fs.promises.rename(temp, stagedFile);
+  try {
+    const temp = `${stagedFile}.${process.pid}.tmp`;
+    await fs.promises.writeFile(temp, bytes);
+    // 目标可能正被旧进程占用：删不掉就说明那份已经在跑，直接用它可以，绝不能因此退回安装目录。
+    await fs.promises.rm(stagedFile, { force: true }).catch(() => undefined);
+    await fs.promises.rename(temp, stagedFile);
+  } catch (error) {
+    const usable = await fs.promises
+      .access(stagedFile)
+      .then(() => true)
+      .catch(() => false);
+    if (!usable) throw error;
+  }
+  await pruneStagedRuntimes(path.join(userData, 'bridge'), hash);
   return staged;
+}
+
+/** 只保留最近两代（当前这份 + 上一份），免得每次更新都多留一个 10MB 的二进制。 */
+async function pruneStagedRuntimes(root: string, keep: string) {
+  let entries: string[];
+  try {
+    entries = await fs.promises.readdir(root);
+  } catch {
+    return;
+  }
+  const candidates: { name: string; at: number }[] = [];
+  for (const name of entries) {
+    if (name === keep) continue;
+    const dir = path.join(root, name);
+    try {
+      const stat = await fs.promises.stat(dir);
+      if (stat.isDirectory()) candidates.push({ name, at: stat.mtimeMs });
+    } catch {
+      /* 别人正在改这个目录，跳过。 */
+    }
+  }
+  candidates.sort((a, b) => b.at - a.at);
+  for (const stale of candidates.slice(1))
+    await fs.promises.rm(path.join(root, stale.name), { recursive: true, force: true }).catch(
+      () => undefined,
+    );
 }
 
 /** Starting a task may wake the default browser; checking the help panel must remain read-only. */

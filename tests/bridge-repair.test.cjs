@@ -104,3 +104,30 @@ test('不支持的系统或不存在的二进制时退回原资源目录', async
   assert.equal(await bridge.stageBridgeRuntime(root, path.join(root, 'ud'), 'win32', 'x64'), root);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('暂存目录只保留两代，避免每次更新多留一个 10MB 二进制', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-prune-'));
+  const resources = path.join(root, 'resources');
+  const userData = path.join(root, 'userData');
+  const name = process.platform === 'win32' ? 'kimi-webbridge.exe' : 'kimi-webbridge';
+  const source = path.join(resources, 'bridge-runtime', `${process.platform}-${process.arch}`, name);
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, Buffer.from('current-daemon'));
+
+  const rootDir = path.join(userData, 'bridge');
+  const old = ['aaaa1111', 'bbbb2222', 'cccc3333'];
+  old.forEach((hash, i) => {
+    const dir = path.join(rootDir, hash);
+    fs.mkdirSync(path.join(dir, 'bridge-runtime', `${process.platform}-${process.arch}`), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'bridge-runtime', `${process.platform}-${process.arch}`, name), 'old');
+    const stamp = new Date(Date.now() - (i + 1) * 60_000);
+    fs.utimesSync(dir, stamp, stamp);
+  });
+
+  const staged = await bridge.stageBridgeRuntime(resources, userData);
+  const left = fs.readdirSync(rootDir).sort();
+  assert.equal(left.length, 2, '应只剩当前 + 上一代');
+  assert.ok(left.includes(path.basename(staged)));
+  assert.ok(left.includes('aaaa1111'), '最新的一份旧版本要留着（可能正在跑）');
+  fs.rmSync(root, { recursive: true, force: true });
+});

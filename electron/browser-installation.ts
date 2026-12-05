@@ -135,9 +135,20 @@ export async function exportBrowserExtension(resourcesRoot: string, documents: s
       path.join(staging, '安装指南.html'),
     );
     await fs.writeFile(path.join(staging, '.source-sha256'), hash);
-    // 原地刷新：整目录替换但路径不变，浏览器里那条「已加载的未打包扩展」继续有效。
-    if (plan === 'refresh') await fs.rm(stable, { recursive: true, force: true });
-    await fs.rename(staging, target);
+    // 原地刷新：先备份旧目录再换，路径始终存在——半途失败就回滚，绝不把扩展目录留成空洞。
+    if (plan === 'refresh') {
+      const backup = `${stable}.bak-${randomUUID().slice(0, 8)}`;
+      await fs.rename(stable, backup);
+      try {
+        await fs.rename(staging, stable);
+      } catch (error) {
+        await fs.rename(backup, stable).catch(() => undefined);
+        throw error;
+      }
+      await fs.rm(backup, { recursive: true, force: true }).catch(() => undefined);
+    } else {
+      await fs.rename(staging, target);
+    }
     return {
       folder: path.join(target, EXTENSION_SUBDIR),
       zip: path.join(target, 'Kimi浏览器扩展.zip'),

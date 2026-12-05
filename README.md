@@ -13,9 +13,9 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.67/GoodsWorkspace-0.1.67-win-x64.exe">↓ 下载 Windows x64</a></strong>
+  <strong><a href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.68/GoodsWorkspace-0.1.68-win-x64.exe">↓ 下载 Windows x64</a></strong>
   &nbsp; · &nbsp;
-  <strong><a href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.67/GoodsWorkspace-0.1.67-mac-arm64.dmg">↓ 下载 macOS · Apple Silicon</a></strong>
+  <strong><a href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.68/GoodsWorkspace-0.1.68-mac-arm64.dmg">↓ 下载 macOS · Apple Silicon</a></strong>
   &nbsp; · &nbsp;
   <a href="https://github.com/XXm222/ecommerce-batch-listing/releases/latest">版本说明与校验值</a>
 </p>
@@ -41,7 +41,7 @@
 
 三个平台均可勾选在售商品导出。单件导出为含图 Excel，多件打包成 ZIP。
 
-当前主分支新增了两种操作，计划随 0.1.67 之后的版本提供。
+0.1.68 新增两项资料库操作。
 
 - 在「店铺商品采集」勾选拼多多在售商品，点「存入资料库」，即可保存图片、规格、价格和库存。重复采集会保留本地修改。同一批里某件失败，可以单独重试。到「商品资料」补齐所需字段后即可用于店铺草稿。
 - 分享已保存的资料时，在「商品资料」点「批量导出资料」，勾选 1–50 件再导出。单件保存为含图 Excel，多件打包为 ZIP，每件一份工作簿。这个操作可以离线完成。

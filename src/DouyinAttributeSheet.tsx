@@ -66,6 +66,8 @@ export function DouyinAttributeSheet() {
       <h3>按类目导出属性清单</h3>
       <p className="quiet-note">
         抖店每个类目的属性不一样，模板里的属性区按这份清单填。这里只读取后台字段，不会发布或保存任何商品。
+        <br />
+        属性清单<strong>只对当前选的类目有效</strong>：换类目就要重新导一次，跨类目套用会被后台判成属性不合法（必填项、下拉选项、单位都不一样）。
       </p>
 
       {shops.length > 1 ? (
@@ -146,6 +148,8 @@ export function DouyinAttributeSheet() {
           已导出 {saved.count} 行（其中后台必填 {saved.required} 行）：{saved.path}
           <br />
           把「属性名称 / 填写值 / 后台必填」三列整段粘到商品模板的属性区即可；名称不要改。
+          <br />
+          这份清单只属于刚才那个类目；换类目后重新导一次，别把上一个类目的属性粘过来。
         </p>
       ) : null}
     </div>

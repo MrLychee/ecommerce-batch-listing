@@ -3024,9 +3024,11 @@ export class DouyinApiDraft {
           key,
           failed ? 'failed' : complete ? 'passed' : 'not_checked',
           failed
-            ? `${key === 'sku_detail' ? 'SKU 行数/价格/库存/规格' : key === 'pic' ? '主图数量/URL/顺序' : key} 读回与提交基准不一致${imageEvidence}`
+            ? `${key === 'sku_detail' ? 'SKU 行数/价格/库存/规格' : key === 'pic' ? '主图数量/URL/顺序' : key} 读回与提交基准不一致${imageEvidence}${
+                key === 'sku_detail' ? `（${skuDiff || '差异未知'}${backfillNote}）` : ''
+              }`
             : complete
-              ? `严格核对：${got.map((v) => v.source).join('/')}`
+              ? `严格核对：${got.map((v) => v.source).join('/')}${key === 'sku_detail' ? backfillNote : ''}`
               : `unknown：${expected === undefined ? '缺少可恢复的提交基准' : !got.length ? '接口未返回字段' : '字段只返回部分信息'}；${schemaNote}`,
         );
       };
@@ -3053,11 +3055,68 @@ export class DouyinApiDraft {
         const n = Number(String(v).replace(/[,¥￥\s]/g, ''));
         return Number.isFinite(n) ? Math.round(n * 100) : NaN;
       };
+      // 刚保存时后台可能还没回填 SKU 行：先等一次再判定，避免把「未回填」误判成「不一致」。
+      const skuRowsIn = (data: Record<string, unknown>): unknown[] => {
+        const raw = unwrap(data.sku_detail ?? data.skus);
+        return Array.isArray(raw) ? raw : [];
+      };
+      const backfillWaits = (Array.isArray(cfg.readback.skuBackfillWaits)
+        ? cfg.readback.skuBackfillWaits
+        : []
+      )
+        .map((ms) => Number(ms))
+        .filter((ms) => Number.isFinite(ms) && ms >= 0)
+        .slice(0, 5);
+      let backfillNote = '';
+      if (
+        backfillWaits.length &&
+        (snapshot?.skus || []).length &&
+        sources.every(({ data }) => !skuRowsIn(data).length)
+      ) {
+        let waited = 0;
+        for (const wait of backfillWaits) {
+          await new Promise((resolve) => setTimeout(resolve, wait));
+          waited += wait;
+          context.guard();
+          try {
+            const { value: again } = await this.request<{
+              code?: number;
+              data?: Record<string, unknown>;
+            }>(this.url(shop, 'detail', id), 'GET', undefined, shop, context);
+            const fresh = (again as { data?: Record<string, unknown> })?.data;
+            const preview = sources.find((s) => s.source === 'previewDetail');
+            if (fresh && preview) preview.data = fresh;
+            if (fresh && skuRowsIn(fresh).length) {
+              backfillNote = `（等待 ${(waited / 1000).toFixed(1)} 秒后 SKU 行才回填）`;
+              break;
+            }
+          } catch (e) {
+            if (e instanceof ExecutionError && e.code === 'shop_changed') throw e;
+            break;
+          }
+        }
+        if (!backfillNote && sources.every(({ data }) => !skuRowsIn(data).length))
+          backfillNote = `（等待 ${(waited / 1000).toFixed(1)} 秒后 SKU 行仍未回填，按未回填处理）`;
+      }
+      let skuDiff = '';
       // market_price 不是逐行成交价，不能用它为 SKU 价格背书。
       check('sku_detail', ['sku_detail', 'skus'], snapshot?.skus, (actual, expected) => {
-        if (!Array.isArray(actual)) return false;
+        if (!Array.isArray(actual)) {
+          skuDiff = '读回没有 sku_detail 数组';
+          return false;
+        }
         const skus = expected as Product['skus'];
-        if (actual.length !== skus.length) return false;
+        if (actual.length !== skus.length) {
+          const shown = actual
+            .slice(0, 6)
+            .map((row, i) => {
+              const r = (row || {}) as Record<string, unknown>;
+              return `${i + 1}:${norm(r.spec_model_code ?? r.spec ?? '?') || '?'}`;
+            })
+            .join(', ');
+          skuDiff = `行数 实际 ${actual.length} ≠ 期望 ${skus.length}${shown ? `，读回规格 ${shown}` : ''}`;
+          return false;
+        }
         const remaining = new Set(actual.map((_, i) => i));
         let complete = true;
         for (const sku of skus) {
@@ -3085,27 +3144,49 @@ export class DouyinApiDraft {
               [...remaining].some(
                 (i) => keyOf(actual[i]) || norm(actual[i]?.spec_model_code ?? actual[i]?.spec),
               )
-            )
+            ) {
+              skuDiff = `规格对不上：期望 ${combo || code}，读回里没有对应的行`;
               return false;
+            }
             index = [...remaining][0];
             complete = false;
           }
           remaining.delete(index);
           const row = actual[index];
-          if (!row || typeof row !== 'object') return false;
-          if (row.spec_model_code != null && norm(row.spec_model_code) !== code) return false;
-          if (keyOf(row) && keyOf(row) !== combo) return false;
+          if (!row || typeof row !== 'object') {
+            skuDiff = `第 ${index + 1} 行不是有效对象`;
+            return false;
+          }
+          const rowCode = norm(row.spec_model_code);
+          if (row.spec_model_code != null && rowCode !== code) {
+            skuDiff = `规格编码不一致：期望 ${code}，实际 ${rowCode || '(空)'}`;
+            return false;
+          }
+          if (keyOf(row) && keyOf(row) !== combo) {
+            skuDiff = `规格组合不一致：期望 ${combo}，实际 ${keyOf(row)}`;
+            return false;
+          }
           if (Array.isArray(row.spec_detail_ids) && row.spec_detail_ids.length && !keyOf(row))
             complete = false;
           const price = row.price ?? row.sale_price;
           const cents = row.price_cent ?? row.price_cents;
+          const wantCents = money(this.priceOf(sku, cfg));
           if (price == null && cents == null) complete = false;
-          else if ((cents != null ? Number(cents) : money(price)) !== money(this.priceOf(sku, cfg)))
+          else if ((cents != null ? Number(cents) : money(price)) !== wantCents) {
+            const gotCents = cents != null ? Number(cents) : money(price);
+            skuDiff = `第 ${index + 1} 行价格不一致：期望 ¥${(wantCents / 100).toFixed(2)}，实际 ¥${
+              Number.isFinite(gotCents) ? (gotCents / 100).toFixed(2) : String(price ?? cents)
+            }`;
             return false;
+          }
           const stock =
             row.stock_info?.stock_num ?? row.self_sell_stock ?? row.stock_num ?? row.stock;
+          const wantStock = this.stockOf(sku, cfg, snapshot?.title || '');
           if (stock == null) complete = false;
-          else if (Number(stock) !== this.stockOf(sku, cfg, snapshot?.title || '')) return false;
+          else if (Number(stock) !== wantStock) {
+            skuDiff = `第 ${index + 1} 行库存不一致：期望 ${wantStock}，实际 ${String(stock)}`;
+            return false;
+          }
         }
         return complete ? true : null;
       });

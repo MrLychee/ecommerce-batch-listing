@@ -205,6 +205,11 @@ export interface DouyinProfile {
     draftStatus: number[];
     /** 必须有完整读回证据的字段名；空数组表示缺字段只记录 not_checked。 */
     requireDeepFields: string[];
+    /**
+     * 保存后 SKU 行还没回填时，按这些毫秒数依次等待并重读预览详情。
+     * 空数组表示不等待（测试常用），默认 [2500, 2500]。
+     */
+    skuBackfillWaits: number[];
   };
   /** site 模式（页面节点注入 + 站点自存）用到的全部锚点都在这一段 */
   site: {
@@ -385,7 +390,7 @@ export const DOUYIN_PROFILE_DEFAULTS: DouyinProfile = {
     // 7天无理由 = 是 时用的 option_id（本店实测 7-3 = 7天；换店要重探）
     sevenDayOptionId: '7-3',
   },
-  readback: { compareChars: 12, draftStatus: [0], requireDeepFields: [] },
+  readback: { compareChars: 12, draftStatus: [0], requireDeepFields: [], skuBackfillWaits: [2500, 2500] },
   site: {
     createPath: '/ffa/g/create',
     maxSteps: 3,
@@ -652,6 +657,15 @@ export function validateProfile(
   if (p.readback.compareChars < 4) warnings.push('readback.compareChars 太小，标题比对可能误判');
   if (!p.readback.draftStatus.length)
     warnings.push('readback.draftStatus 为空，任何状态都算保存成功');
+  if (
+    !Array.isArray(p.readback.skuBackfillWaits) ||
+    p.readback.skuBackfillWaits.some((ms) => !Number.isFinite(ms) || ms < 0)
+  )
+    errors.push('readback.skuBackfillWaits 必须是非负数字组成的数组（空数组表示不等待）');
+  else if (p.readback.skuBackfillWaits.length > 5)
+    errors.push('readback.skuBackfillWaits 最多 5 次等待');
+  else if (p.readback.skuBackfillWaits.some((ms) => ms > 10000))
+    warnings.push('readback.skuBackfillWaits 有超过 10 秒的等待，单条商品会被拖慢');
 
   // 有 schema 时做「平台真实约束」交叉核对：以服务端为准，配置与它冲突就报提醒
   const model = schema?.model;

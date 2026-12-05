@@ -43,6 +43,8 @@ function profile() {
   cfg.meta.signature.required = false;
   cfg.category.pinnedLeafId = '';
   cfg.readback.requireDeepFields = [];
+  // 这一组用精确计数校验「读回重试 / 不再提交」，把 SKU 未回填的额外等待关掉。
+  cfg.readback.skuBackfillWaits = [];
   return cfg;
 }
 

@@ -3125,6 +3125,8 @@ export class DouyinApiDraft {
             .sort()
             .join('|');
           const code = names[0] || norm(sku.spec || cfg.sku.fallbackSpecName);
+          // 商家编码（Excel「规格编码」）才是要和 spec_model_code 比的东西；没填就不比。
+          const wantCode = norm(sku.code);
           const keyOf = (row: Record<string, unknown> | null | undefined) => {
             const ids = row?.spec_detail_ids;
             return Array.isArray(ids) && ids.length && ids.every((x) => specNames.has(String(x)))
@@ -3137,6 +3139,8 @@ export class DouyinApiDraft {
           let index = [...remaining].find(
             (i) =>
               keyOf(actual[i]) === combo ||
+              (wantCode && norm(actual[i]?.spec_model_code) === wantCode) ||
+              // 平台有时把规格值名写进 spec_model_code
               norm(actual[i]?.spec_model_code ?? actual[i]?.spec) === code,
           );
           if (index === undefined) {
@@ -3158,9 +3162,12 @@ export class DouyinApiDraft {
             return false;
           }
           const rowCode = norm(row.spec_model_code);
-          if (row.spec_model_code != null && rowCode !== code) {
-            skuDiff = `规格编码不一致：期望 ${code}，实际 ${rowCode || '(空)'}`;
+          if (wantCode && row.spec_model_code != null && rowCode !== wantCode) {
+            skuDiff = `规格编码（商家编码）不一致：期望 ${wantCode}，实际 ${rowCode || '(空)'}`;
             return false;
+          }
+          if (!wantCode && rowCode && rowCode !== combo) {
+            // 没填商家编码时平台会自己塞内部编号（例如 2926973），那不是我们的编码，忽略即可。
           }
           if (keyOf(row) && keyOf(row) !== combo) {
             skuDiff = `规格组合不一致：期望 ${combo}，实际 ${keyOf(row)}`;

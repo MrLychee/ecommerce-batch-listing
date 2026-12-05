@@ -133,7 +133,9 @@ function fixture(options = {}) {
       this.patches.push(v);
     },
   };
-  const task = { goodsId: pid, apiDraft: { categoryId: 99 }, productSnapshot: product() };
+  const base = product();
+  if (Array.isArray(options.skus)) base.skus = options.skus;
+  const task = { goodsId: pid, apiDraft: { categoryId: 99 }, productSnapshot: base };
   return {
     api,
     ctx,
@@ -193,4 +195,23 @@ test('SKU 行未回填时先等一次再判定，回填后通过并注明等待'
 test('等待 5 秒仍未回填时判失败并注明未回填', async () => {
   const f = fixture({ detailSkuSeq: [[]] });
   await assert.rejects(f.run(), /行数 实际 0 ≠ 期望 2.*等待 5\.0 秒后 SKU 行仍未回填/);
+});
+
+test('没填商家编码时平台回填的内部编号不算不一致', async () => {
+  // 复现现场：期望显示名 175/60R1581HSP31，平台 spec_model_code 回的是 2926973。
+  const platformRows = rows().map((row) => ({ ...row, spec_model_code: '2926973' }));
+  const f = fixture({ model: model(platformRows) });
+  await f.run();
+  assert.equal(f.skuCheck().status, 'passed');
+  assert.doesNotMatch(f.skuCheck().message, /规格编码/);
+});
+
+test('填了商家编码且平台回填别的号时点名商家编码不一致', async () => {
+  const withCode = [
+    { spec: 'A', code: 'SKU-A-001', single: '12.30', group: '9.90', stock: '10' },
+    { spec: 'B', code: 'SKU-B-001', single: '23.40', group: '19.90', stock: '20' },
+  ];
+  const platformRows = rows().map((row) => ({ ...row, spec_model_code: '2926973' }));
+  const f = fixture({ model: model(platformRows), skus: withCode });
+  await assert.rejects(f.run(), /规格编码（商家编码）不一致：期望 SKU-A-001，实际 2926973/);
 });

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>拼多多、淘宝已适配　·　抖音电商（抖店）即将上线</strong>
+  <strong>拼多多、淘宝、抖音电商（抖店）已适配　·　京麦待开发</strong>
 </p>
 
 <p align="center">

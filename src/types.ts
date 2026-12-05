@@ -496,6 +496,8 @@ export interface DesktopApi {
   openUpdateInstaller(): Promise<void>;
   onUpdateChanged(listener: (state: UpdateState) => void): () => void;
   browserConnection(): Promise<BrowserConnectionStatus>;
+  /** 重启本机守护进程并重新检测（更新 App 后「连接失效」用这个一键修）。 */
+  repairBrowserConnection(): Promise<BrowserConnectionStatus>;
   exportBrowserExtension(): Promise<{ folder: string; zip: string }>;
   copyBrowserExtensionPath(): Promise<{ folder: string; zip: string }>;
   openBrowserGuide(): Promise<void>;

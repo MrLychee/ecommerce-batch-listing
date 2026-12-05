@@ -8,6 +8,7 @@ import {
   FileText,
   LoaderCircle,
   RefreshCw,
+  RotateCw,
 } from 'lucide-react';
 import { Modal } from './components';
 import type { BrowserConnectionStatus } from './types';
@@ -132,6 +133,31 @@ export function BrowserSetup({ status, checking, onCheck, onClose }: BrowserSetu
             status.state !== 'ready' &&
             status.state !== 'extension_disconnected' ? (
               <small>{status.message}</small>
+            ) : null}
+            {!checking && !ready ? (
+              <button
+                className="button"
+                disabled={locked}
+                onClick={() =>
+                  void perform(
+                    'repair',
+                    async () => {
+                      const result = await window.desktop.repairBrowserConnection();
+                      onCheck();
+                      if (result.state !== 'ready')
+                        throw new Error(result.message || '本机服务仍未连上浏览器，请看下面的安装步骤。');
+                    },
+                    '已重启本机服务并重新检测，浏览器已连上。',
+                  )
+                }
+              >
+                {busy === 'repair' ? (
+                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
+                ) : (
+                  <RotateCw size={15} aria-hidden="true" />
+                )}
+                {busy === 'repair' ? '正在修复…' : '修复连接（重启本机服务）'}
+              </button>
             ) : null}
           </div>
         </section>

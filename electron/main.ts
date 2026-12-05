@@ -47,7 +47,7 @@ import {
 import { sanitizeProducts, saveCollectedProduct } from './product-service';
 import { ShopService } from './shop-service';
 import { AgentService } from './agent-service';
-import { BridgeSetup, ensureBrowserReady } from './bridge-setup';
+import { BridgeSetup, ensureBrowserReady, stageBridgeRuntime } from './bridge-setup';
 import { exportBrowserExtension } from './browser-installation';
 import { exportProductFiles, productWorkbookTemplate } from './workbook-export';
 import { ShopCollector } from './shop-collector';
@@ -379,7 +379,11 @@ else {
         false,
       );
       store = await Store.open(app.getPath('userData'));
-      const bridgeSetup = new BridgeSetup(resource());
+      // 二进制放到用户数据目录（按内容哈希分目录），App 更新不会碰正在运行的进程。
+  const bridgeRoot = await stageBridgeRuntime(resource(), app.getPath('userData')).catch(() =>
+    resource(),
+  );
+  const bridgeSetup = new BridgeSetup(bridgeRoot);
       const requireBrowser = async (platform: unknown = DEFAULT_PLATFORM) => {
         const meta = requireEnabledPlatform(platform);
         const status = await ensureBrowserReady(bridgeSetup, () => shell.openExternal(meta.portal));
@@ -733,6 +737,8 @@ else {
         true,
       );
       handler('browser:connection', () => bridgeSetup.start());
+  // 更新后旧守护进程常与新扩展版本不一致，这里一键重启（只动本机服务，不碰用户扩展）。
+  handler('browser:repair', () => bridgeSetup.repair(), true);
       handler('env:check', () => envReport());
       // 隔离测试：临时目录 + 零网络，只证明「离线部分没坏」。需要登录态的用例会明确标成跳过。
       handler('test:sandbox', () =>

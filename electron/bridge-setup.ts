@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 
 export type BridgeSetupStatus = {
   state:
@@ -18,6 +19,58 @@ const defaultAddress = 'http://127.0.0.1:10086';
 type ServiceStatus = Record<string, unknown> & { running: boolean };
 type Inspection = { result: BridgeSetupStatus; executable?: string; canStart: boolean };
 
+/**
+ * 更新 App 后最常见的两种失效：
+ * - version_mismatch：老守护进程还在跑，新扩展/新服务对不上 → 重启守护进程即可；
+ * - service_unavailable：进程被安装器杀掉、留下残留状态 → 直接 start。
+ * 扩展没连上只能靠用户开浏览器，不盲目重启。
+ */
+export function decideBridgeRepair(
+  state: BridgeSetupStatus['state'],
+): 'restart' | 'start' | 'none' {
+  if (state === 'version_mismatch') return 'restart';
+  if (state === 'service_unavailable') return 'start';
+  return 'none';
+}
+
+/**
+ * 把守护进程二进制复制到用户数据目录再用。
+ * App 更新会整体替换安装目录里的文件，正在运行的旧进程会被安装器终止或文件被换掉，
+ * 于是「每次更新完连接就失效」。按内容哈希分目录存放，更新时只新增目录、不动正在跑的那份。
+ */
+export async function stageBridgeRuntime(
+  resourcesRoot: string,
+  userData: string,
+  platform = process.platform,
+  arch = process.arch,
+): Promise<string> {
+  const target = `${platform}-${arch}`;
+  if (!['darwin-arm64', 'darwin-x64', 'win32-x64'].includes(target)) return resourcesRoot;
+  const name = platform === 'win32' ? 'kimi-webbridge.exe' : 'kimi-webbridge';
+  const source = path.join(resourcesRoot, 'bridge-runtime', target, name);
+  let bytes: Buffer;
+  try {
+    bytes = await fs.promises.readFile(source);
+  } catch {
+    return resourcesRoot;
+  }
+  const hash = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+  const staged = path.join(userData, 'bridge', hash);
+  const stagedFile = path.join(staged, 'bridge-runtime', target, name);
+  try {
+    const existing = await fs.promises.readFile(stagedFile);
+    if (existing.equals(bytes)) return staged;
+  } catch {
+    /* 首次或上次没复制完，下面重写。 */
+  }
+  await fs.promises.mkdir(path.dirname(stagedFile), { recursive: true });
+  const temp = `${stagedFile}.${process.pid}.tmp`;
+  await fs.promises.writeFile(temp, bytes);
+  await fs.promises.rm(stagedFile, { force: true });
+  await fs.promises.rename(temp, stagedFile);
+  return staged;
+}
+
 /** Starting a task may wake the default browser; checking the help panel must remain read-only. */
 export async function ensureBrowserReady(
   setup: Pick<BridgeSetup, 'start' | 'check'>,
@@ -25,6 +78,9 @@ export async function ensureBrowserReady(
   timeoutMs = 12000,
 ): Promise<BridgeSetupStatus> {
   let status = await setup.start();
+  // 更新 App 后老守护进程常与新扩展版本不一致，自动重启一次再判断。
+  if (status.state === 'version_mismatch' && 'repair' in setup)
+    status = await (setup as Pick<BridgeSetup, 'repair'>).repair();
   if (status.state !== 'extension_disconnected') return status;
   await openBrowser();
   const deadline = Date.now() + timeoutMs;
@@ -280,6 +336,26 @@ export class BridgeSetup {
 
   async check(): Promise<BridgeSetupStatus> {
     return (await this.inspection()).result;
+  }
+
+  /** 按当前状态做一次可自动化的修复：重启或拉起守护进程，然后重新检测。 */
+  async repair(): Promise<BridgeSetupStatus> {
+    const before = await this.check();
+    const action = decideBridgeRepair(before.state);
+    if (action === 'none') return before;
+    const executable = this.executable();
+    if (!executable || !fs.existsSync(executable)) return before;
+    const address = new URL(before.httpAddress).host;
+    try {
+      if (action === 'restart') await this.run(executable, ['restart', '--addr', address], 20000);
+      else await this.run(executable, ['start', '--addr', address], 15000);
+    } catch {
+      /* 命令失败也要回到「重新检测」：真实状态比退出码可信。 */
+    }
+    const after = await this.check();
+    if (after.state === 'ready' || after.state === before.state) return after;
+    const label = action === 'restart' ? '重启' : '启动';
+    return { ...after, message: `${after.message}（已自动${label}过一次守护进程）` };
   }
 
   start(): Promise<BridgeSetupStatus> {

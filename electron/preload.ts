@@ -50,6 +50,7 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener('updates:changed', receive);
   },
   browserConnection: () => call('browser:connection'),
+  repairBrowserConnection: () => call('browser:repair'),
   exportBrowserExtension: () => call('browser:export-extension'),
   copyBrowserExtensionPath: () => call('browser:copy-extension-path'),
   openBrowserGuide: () => call('browser:guide'),

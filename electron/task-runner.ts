@@ -438,23 +438,35 @@ export class TaskRunner {
     // 这个必填校验必须按平台分支，否则淘宝任务在任何页面动作之前就被拦下。
     if (requiresFreightTemplate(platform) && !t.productSnapshot.freight)
       issues.push('请补充目标店铺运费模板');
-    const dimensions = t.productSnapshot.skus[0]?.options || [];
+    const skus = Array.isArray(t.productSnapshot.skus) ? t.productSnapshot.skus : [];
+    const dimensions = Array.isArray(skus[0]?.options)
+      ? (skus[0].options as { value?: string }[])
+      : [];
     if (dimensions.length) {
       const combinations = dimensions.reduce(
-        (count, _, i) =>
-          count * new Set(t.productSnapshot.skus.map((s) => s.options?.[i]?.value)).size,
+        (count, _, i) => count * new Set(skus.map((s) => s.options?.[i]?.value)).size,
         1,
       );
-      if (combinations !== t.productSnapshot.skus.length)
+      if (combinations !== skus.length)
         issues.push('规格须填写后台生成的全部组合，请补全 Excel');
     }
     if (issues.length)
       throw new ExecutionError('invalid_product', issues.join('；'), 'edit_product', false);
+    // 老资料/自建资料可能把 main、detail 存成对象或字符串；这里先归一成数组，
+    // 否则下面展开时会抛 “object is not iterable”，用户只看到一句莫名其妙的报错。
+    const asNames = (value: unknown): string[] =>
+      Array.isArray(value)
+        ? value.filter((v): v is string => typeof v === 'string')
+        : typeof value === 'string' && value
+          ? [value]
+          : [];
     for (const name of [
-      ...t.productSnapshot.main,
-      ...t.productSnapshot.detail,
-      ...t.productSnapshot.skus.map((s) => s.image).filter(Boolean),
-    ] as string[]) {
+      ...asNames(t.productSnapshot.main),
+      ...asNames(t.productSnapshot.detail),
+      ...(Array.isArray(t.productSnapshot.skus) ? t.productSnapshot.skus : [])
+        .map((s) => s?.image)
+        .filter((v): v is string => typeof v === 'string' && v.length > 0),
+    ]) {
       const a = t.productSnapshot.images[name];
       if (!a || !fs.existsSync(path.join(this.directory, 'assets', a.id)))
         throw new ExecutionError('invalid_product', `图片资源缺失：${name}`, 'edit_product', false);

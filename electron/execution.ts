@@ -87,10 +87,20 @@ export function classifyError(error: unknown, t: Task): ExecutionError {
       error instanceof ExecutionError ? error.details : undefined,
     );
   if (error instanceof ExecutionError) return error;
+  // 未预期的运行时异常（例如平台返回了对象、而代码按数组迭代）不能只留一句
+  // “object is not iterable”：把前几帧栈打进 details，界面日志里能看到具体文件行。
+  const stack = (error as Error)?.stack;
   return new ExecutionError(
     'platform_changed',
     (error as Error).message || '后台页面变化，请核对后继续',
     t.goodsId ? 'inspect_form' : 'retry',
+    true,
+    stack
+      ? {
+          errorName: (error as Error)?.name || 'Error',
+          stack: stack.split('\n').slice(0, 8).map((line) => line.trim()),
+        }
+      : undefined,
   );
 }
 // Runtime diagnostics live in AgentService. Model output never executes in this adapter contract.

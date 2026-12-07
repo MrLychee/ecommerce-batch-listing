@@ -141,31 +141,58 @@ export function TaskProgress({
       >
         <div className="execution-layout">
           <aside className="execution-products" aria-label="本次执行的商品">
-            <p className="execution-queue-label">本次执行 · {batch.tasks.length} 件商品</p>
+            <div className="execution-queue-head">
+              <strong className="execution-queue-label">本次执行</strong>
+              <span className="execution-queue-count">
+                {batch.tasks.filter((item) => item.status === 'succeeded').length}/
+                {batch.tasks.length} 件
+              </span>
+            </div>
             <ol>
-              {batch.tasks.map((item, index) => (
-                <li key={item.id}>
-                  <button
-                    className={`execution-product ${task?.id === item.id ? 'selected' : ''}`}
-                    aria-pressed={task?.id === item.id}
-                    onClick={() => setSelectedId(item.id)}
-                  >
-                    <span className="execution-order">
-                      {item.status === 'succeeded' ? (
-                        <CheckCircle2 size={17} />
-                      ) : taskIsActive(item) ? (
-                        <LoaderCircle size={17} className="spin" />
-                      ) : (
-                        index + 1
-                      )}
-                    </span>
-                    <span>
-                      <strong>{item.title}</strong>
-                      <small>{taskStatusLabel(item)}</small>
-                    </span>
-                  </button>
-                </li>
-              ))}
+              {batch.tasks.map((item, index) => {
+                const thumbUrl =
+                  item.productSnapshot?.images?.[item.productSnapshot.main?.[0]]?.url;
+                const stateClass =
+                  item.status === 'succeeded'
+                    ? 'is-done'
+                    : taskIsActive(item)
+                      ? 'is-active'
+                      : item.error
+                        ? 'is-error'
+                        : '';
+                return (
+                  <li key={item.id}>
+                    <button
+                      className={`execution-product ${task?.id === item.id ? 'selected' : ''} ${stateClass}`}
+                      aria-pressed={task?.id === item.id}
+                      onClick={() => setSelectedId(item.id)}
+                    >
+                      <span className={`execution-thumb ${stateClass}`} aria-hidden="true">
+                        {thumbUrl ? (
+                          <img src={thumbUrl} alt="" />
+                        ) : (
+                          <span className="execution-thumb-index">{index + 1}</span>
+                        )}
+                        <span className="execution-thumb-badge">
+                          {item.status === 'succeeded' ? (
+                            <CheckCircle2 size={12} />
+                          ) : taskIsActive(item) ? (
+                            <LoaderCircle size={12} className="spin" />
+                          ) : item.error ? (
+                            <AlertCircle size={12} />
+                          ) : (
+                            <Circle size={10} />
+                          )}
+                        </span>
+                      </span>
+                      <span className="execution-product-body">
+                        <strong>{item.title}</strong>
+                        <small>{taskStatusLabel(item)}</small>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ol>
           </aside>
           <section className="execution-detail" aria-label="商品当前进度">

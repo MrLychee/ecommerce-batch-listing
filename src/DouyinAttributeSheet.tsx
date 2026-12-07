@@ -62,96 +62,101 @@ export function DouyinAttributeSheet() {
   }, [shopId, categoryId, categoryPath]);
 
   return (
-    <div className="attribute-sheet">
-      <h3>按类目导出属性清单</h3>
-      <p className="quiet-note">
-        抖店每个类目的属性不一样，模板里的属性区按这份清单填。这里只读取后台字段，不会发布或保存任何商品。
-        <br />
-        属性清单<strong>只对当前选的类目有效</strong>：换类目就要重新导一次，跨类目套用会被后台判成属性不合法（必填项、下拉选项、单位都不一样）。
+    <section className="attribute-sheet" aria-label="按类目导出属性清单">
+      <div className="template-section-head">
+        <span className="template-step">抖店</span>
+        <h3>按类目导出属性清单</h3>
+      </div>
+      <p className="attribute-sheet-desc">
+        抖店每个叶子类目的属性、必填项与下拉选项都不同，这里只读取后台字段，不会发布或保存任何商品；换类目时请重新导出。
       </p>
 
-      {shops.length > 1 ? (
-        <label className="field">
-          <span>店铺</span>
-          <select
-            value={shopId}
-            disabled={busy}
-            onChange={(event) => {
-              setShopId(event.target.value);
-              setCategoryId('');
-              setCategoryPath('');
-              setSaved(null);
-              setError('');
-            }}
-          >
-            {shops.map((shop) => (
-              <option key={shop.id} value={shop.id}>
-                {shop.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-
-      <div className="field">
-        <span>类目</span>
-        <div>
-          <p className={categoryPath ? '' : 'quiet-note'}>
-            {categoryPath || (shopId ? '还没选类目' : '先在店铺管理里加一个抖店店铺')}
-          </p>
-          {shopId ? (
-            <CategoryField
-              key={shopId}
-              value={categoryPath}
-              shopId={shopId}
-              onChange={(selection) => {
-                setCategoryId(String(selection.id));
-                setCategoryPath(selection.path);
+      <div className="attribute-sheet-form">
+        {shops.length > 1 ? (
+          <label className="attribute-sheet-field">
+            <span>目标店铺</span>
+            <select
+              value={shopId}
+              disabled={busy}
+              onChange={(event) => {
+                setShopId(event.target.value);
+                setCategoryId('');
+                setCategoryPath('');
                 setSaved(null);
+                setError('');
               }}
-            />
-          ) : null}
-        </div>
-      </div>
-
-      <div className="attribute-sheet-actions">
-        <button
-          className="button"
-          type="button"
-          onClick={() => void exportSheet()}
-          disabled={busy || !categoryId}
-        >
-          {busy ? (
-            <LoaderCircle size={14} aria-hidden="true" className="spin" />
-          ) : (
-            <FileSpreadsheet size={14} aria-hidden="true" />
-          )}
-          {busy ? '正在读后台属性…' : '导出该类目属性表'}
-        </button>
-        {saved ? (
-          <button
-            className="button"
-            type="button"
-            onClick={() => void exportSheet()}
-            disabled={busy}
-            aria-label="重新导出"
-          >
-            <RefreshCw size={14} aria-hidden="true" />
-            重新导出
-          </button>
+            >
+              {shops.map((shop) => (
+                <option key={shop.id} value={shop.id}>
+                  {shop.name}
+                </option>
+              ))}
+            </select>
+          </label>
         ) : null}
+
+        <div className="attribute-sheet-field">
+          <span>目标类目</span>
+          <div className="category-picker-row">
+            <div className={`category-picker-value${categoryPath ? ' filled' : ''}`}>
+              {categoryPath || (shopId ? '尚未选择类目' : '请先在店铺管理中添加抖店店铺')}
+            </div>
+            <div className="category-picker-actions">
+              {shopId ? (
+                <CategoryField
+                  key={shopId}
+                  value={categoryPath}
+                  shopId={shopId}
+                  onChange={(selection) => {
+                    setCategoryId(String(selection.id));
+                    setCategoryPath(selection.path);
+                    setSaved(null);
+                  }}
+                />
+              ) : null}
+              <button
+                className="button primary"
+                type="button"
+                onClick={() => void exportSheet()}
+                disabled={busy || !categoryId}
+              >
+                {busy ? (
+                  <LoaderCircle size={15} strokeWidth={1.75} aria-hidden="true" className="spin" />
+                ) : (
+                  <FileSpreadsheet size={15} strokeWidth={1.75} aria-hidden="true" />
+                )}
+                {busy ? '读取属性中…' : '导出该类目属性表'}
+              </button>
+              {saved ? (
+                <button
+                  className="button"
+                  type="button"
+                  onClick={() => void exportSheet()}
+                  disabled={busy}
+                  aria-label="重新导出"
+                >
+                  <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" />
+                  重新导出
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
       </div>
 
       {error ? <p className="env-check-error">{error}</p> : null}
       {saved ? (
-        <p className="quiet-note">
-          已导出 {saved.count} 行（其中后台必填 {saved.required} 行）：{saved.path}
-          <br />
-          把「属性名称 / 填写值 / 后台必填」三列整段粘到商品模板的属性区即可；名称不要改。
-          <br />
-          这份清单只属于刚才那个类目；换类目后重新导一次，别把上一个类目的属性粘过来。
-        </p>
+        <div className="attribute-sheet-saved">
+          <strong>
+            已导出 {saved.count} 行属性（后台必填 {saved.required} 行）
+          </strong>
+          <p>{saved.path}</p>
+          <p>
+            把「属性名称 / 填写值 /
+            后台必填」三列整段粘到商品模板的属性区即可；名称不要改，换类目后请重新导出。
+          </p>
+        </div>
       ) : null}
-    </div>
+    </section>
   );
 }

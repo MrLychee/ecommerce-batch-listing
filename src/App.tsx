@@ -14,7 +14,6 @@ import {
   Inbox,
   LoaderCircle,
   Plus,
-  FlaskConical,
   Search,
   Settings as SettingsIcon,
   Store,
@@ -41,6 +40,8 @@ import { BrowserSetup } from './BrowserSetup';
 import { Settings } from './Settings';
 import { EnvCheckDialog } from './EnvCheck';
 import {
+  DOUYIN_TEMPLATE_FORMAT,
+  TAOBAO_TEMPLATE_FORMAT,
   isDouyinProduct,
   isTaobaoProduct,
   lowestPrice,
@@ -136,6 +137,16 @@ export default function App() {
     }
   };
   const [exportingId, setExportingId] = useState('');
+  const [updatingPlatformId, setUpdatingPlatformId] = useState('');
+  const [copiedCode, setCopiedCode] = useState('');
+  const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const [platformMenu, setPlatformMenu] = useState<{
+    product: Product;
+    current: PlatformId;
+    top: number;
+    left: number;
+  } | null>(null);
   const [shareMode, setShareMode] = useState(false);
   const [shareIds, setShareIds] = useState(new Set<string>());
 
@@ -213,6 +224,9 @@ export default function App() {
         void checkBrowser(true);
       if (alive) setData((previous) => applyTaskUpdate(previous, update));
     });
+    const unsubWorkspace = window.desktop.onWorkspaceChanged?.((ws) => {
+      if (alive) acceptWorkspace(ws);
+    });
     void window.desktop
       .load()
       .then((d) => {
@@ -233,6 +247,7 @@ export default function App() {
     return () => {
       alive = false;
       unsubscribe();
+      unsubWorkspace?.();
       window.removeEventListener('focus', refreshConnection);
       window.clearInterval(connectionTimer);
     };
@@ -266,6 +281,40 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [notice]);
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        const inputs = Array.from(
+          document.querySelectorAll<HTMLInputElement>('.search input:not(:disabled)'),
+        );
+        const visibleInput = inputs.find((el) => el.offsetParent !== null);
+        if (visibleInput) {
+          e.preventDefault();
+          visibleInput.focus();
+          visibleInput.select();
+        }
+      } else if (e.key === 'Escape' && previewProduct) {
+        setPreviewProduct(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewProduct]);
+  useEffect(() => {
+    if (!platformMenu) return;
+    const close = () => setPlatformMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [platformMenu]);
+  useEffect(() => {
     setListPage(0);
   }, [filter, deferred]);
   const { readyCount, visible, pageCount, currentPage, rows, readyRows, chosen } = productList(
@@ -292,24 +341,66 @@ export default function App() {
       setExportingId('');
     }
   };
+  const changeProductPlatform = async (product: Product, nextPlatform: PlatformId) => {
+    if (updatingPlatformId) return;
+    setUpdatingPlatformId(product.id);
+    try {
+      const formatMap: Record<PlatformId, string> = {
+        pdd: '运营模板 v3',
+        taobao: TAOBAO_TEMPLATE_FORMAT,
+        douyin: DOUYIN_TEMPLATE_FORMAT,
+      };
+      const boundShop =
+        data.shops.find((s) => s.id === product.shopId) ||
+        data.shops.find((s) => s.name.trim() === product.expectedShop.trim());
+      const mismatchedShop = boundShop && normalizePlatform(boundShop.platform) !== nextPlatform;
+      const updated: Product = {
+        ...structuredClone(product),
+        templateFormat: formatMap[nextPlatform],
+        ...(mismatchedShop ? { shopId: undefined, expectedShop: '' } : {}),
+      };
+      await window.desktop.saveProducts([updated]);
+      await refresh();
+      setNotice(`已将「${product.title || product.code}」设为${platformMeta(nextPlatform).label}`);
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setUpdatingPlatformId('');
+    }
+  };
+  const handleImportResult = (
+    result: { products: Product[]; failures: { file: string; reason: string }[] } | null,
+  ) => {
+    if (!result) return;
+    if (result.products.length) setPending(result.products);
+    if (result.failures.length) {
+      const first = result.failures[0];
+      setNotice(
+        result.products.length
+          ? `${result.failures.length} 份资料未通过，其余已导入。第一份「${first.file}」：${first.reason}`
+          : `${result.failures.length} 份资料都未通过。第一份「${first.file}」：${first.reason}`,
+      );
+    } else {
+      const checks = preflightNotice(result.products);
+      if (checks) setNotice(checks);
+    }
+  };
   const importData = async (kind: 'excel' | 'folder') => {
     if (busy) return;
     setBusy(true);
     try {
-      const result = await window.desktop.importData(kind);
-      if (!result) return;
-      if (result.products.length) setPending(result.products);
-      if (result.failures.length) {
-        const first = result.failures[0];
-        setNotice(
-          result.products.length
-            ? `${result.failures.length} 份资料未通过，其余已导入。第一份「${first.file}」：${first.reason}`
-            : `${result.failures.length} 份资料都未通过。第一份「${first.file}」：${first.reason}`,
-        );
-      } else {
-        const checks = preflightNotice(result.products);
-        if (checks) setNotice(checks);
-      }
+      handleImportResult(await window.desktop.importData(kind));
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const importDropped = async (files: File[]) => {
+    if (busy || !files.length) return;
+    setBusy(true);
+    try {
+      handleImportResult(await window.desktop.importDroppedFiles(files));
     } catch (e) {
       setNotice((e as Error).message);
     } finally {
@@ -362,12 +453,12 @@ export default function App() {
       </div>
       <div className="button-group">
         <button
-          className="button"
+          className="button primary"
           disabled={!!savingTemplate || loading || !!fatal}
           aria-busy={savingTemplate === 'blank'}
           onClick={() => download('blank')}
         >
-          <Download size={16} aria-hidden="true" />
+          <Download size={16} strokeWidth={1.75} aria-hidden="true" />
           {savingTemplate === 'blank' ? '正在保存模板…' : '下载 Excel 模板'}
         </button>
         <button
@@ -376,7 +467,7 @@ export default function App() {
           aria-busy={savingTemplate === 'example'}
           onClick={() => download('example')}
         >
-          <Download size={16} aria-hidden="true" />
+          <Download size={16} strokeWidth={1.75} aria-hidden="true" />
           {savingTemplate === 'example' ? '正在保存示例…' : '下载填写示例'}
         </button>
       </div>
@@ -408,12 +499,33 @@ export default function App() {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">
-            <Boxes size={22} />
+          <span className="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+              <rect x="2.5" y="2.5" width="6.5" height="6.5" rx="1.6" fill="currentColor" />
+              <rect
+                x="11"
+                y="2.5"
+                width="6.5"
+                height="6.5"
+                rx="1.6"
+                fill="currentColor"
+                opacity="0.55"
+              />
+              <rect
+                x="2.5"
+                y="11"
+                width="6.5"
+                height="6.5"
+                rx="1.6"
+                fill="currentColor"
+                opacity="0.55"
+              />
+              <rect x="11" y="11" width="6.5" height="6.5" rx="1.6" fill="currentColor" />
+            </svg>
           </span>
           <div>
             <strong>电商批量上架助手</strong>
-            <span>BATCH LISTING</span>
+            <span>多店商品工作台</span>
           </div>
         </div>
         <div className="sidebar-scroll">
@@ -436,38 +548,43 @@ export default function App() {
                 },
                 {
                   title: '系统',
-                  items: [
-                    { id: 'settings', Icon: SettingsIcon },
-                    { id: 'sandbox', Icon: FlaskConical },
-                  ],
+                  items: [{ id: 'settings', Icon: SettingsIcon }],
                 },
               ] as const
             ).map((group) => (
               <div className="nav-group" key={group.title}>
                 <div className="nav-group-title">{group.title}</div>
-                {group.items.map(({ id, Icon }) => (
-                  <button
-                    key={id}
-                    className={`nav-item ${page === id ? 'active' : ''}`}
-                    aria-current={page === id ? 'page' : undefined}
-                    onClick={() => setPage(id)}
-                  >
-                    <Icon size={19} />
-                    <span>{pages[id]}</span>
-                    {id === 'products' && data.products.length ? (
-                      <span className="nav-count">{data.products.length}</span>
-                    ) : null}
-                    {id === 'settings' && hasNewUpdate ? (
-                      <span className="nav-count update">新版本</span>
-                    ) : null}
-                  </button>
-                ))}
+                {group.items.map(({ id, Icon }) => {
+                  const isActive = page === id || (id === 'settings' && page === 'sandbox');
+                  return (
+                    <button
+                      key={id}
+                      className={`nav-item ${isActive ? 'active' : ''}`}
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => setPage(id)}
+                    >
+                      <Icon size={16} strokeWidth={1.65} />
+                      <span>{pages[id]}</span>
+                      {id === 'products' && data.products.length ? (
+                        <span className="nav-count">{data.products.length}</span>
+                      ) : null}
+                      {id === 'settings' && hasNewUpdate ? (
+                        <span className="nav-count update">新版本</span>
+                      ) : null}
+                    </button>
+                  );
+                })}
               </div>
             ))}
           </nav>
         </div>
         <div className="sidebar-foot">
-          <div className="sidebar-local">
+          <button
+            type="button"
+            className="sidebar-local"
+            onClick={showBrowserSetup}
+            title="点击查看浏览器连接状态与教程"
+          >
             <div className="local-status">
               <span
                 className={`breath ${
@@ -481,29 +598,65 @@ export default function App() {
                 }`}
                 aria-hidden="true"
               />
-              {checkingBrowser
-                ? '检测浏览器连接…'
-                : browserStatus?.state === 'ready'
-                  ? '浏览器已连接'
-                  : browserStatus
-                    ? '浏览器未连接'
-                    : '本机工作空间'}
+              <span>
+                {checkingBrowser
+                  ? '检测浏览器连接…'
+                  : browserStatus?.state === 'ready'
+                    ? '浏览器已连接'
+                    : browserStatus
+                      ? '浏览器未连接'
+                      : '本机工作空间'}
+              </span>
+              <ChevronRight size={14} strokeWidth={1.75} className="local-chevron" />
             </div>
             <p>资料保存在这台电脑</p>
-          </div>
+          </button>
         </div>
       </aside>
       <div className="shell">
         <header className="topbar">
           <span>
-            工作空间 <ChevronRight size={13} /> <strong>{pages[page]}</strong>
+            工作空间 <ChevronRight size={14} strokeWidth={1.75} />{' '}
+            {page === 'sandbox' ? (
+              <>
+                <button
+                  type="button"
+                  className="breadcrumb-link"
+                  onClick={() => setPage('settings')}
+                >
+                  设置
+                </button>{' '}
+                <ChevronRight size={14} strokeWidth={1.75} /> <strong>{pages[page]}</strong>
+              </>
+            ) : (
+              <strong>{pages[page]}</strong>
+            )}
           </span>
           <span className="draft-mode">
-            <Archive size={14} />
+            <Archive size={14} strokeWidth={1.75} />
             草稿模式
           </span>
         </header>
-        <main>
+        <main
+          onDragOver={(e) => {
+            if (page !== 'products' || busy || loading || !!fatal) return;
+            if (e.dataTransfer?.types?.includes('Files')) {
+              e.preventDefault();
+              if (!dragActive) setDragActive(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragActive(false);
+          }}
+          onDrop={(e) => {
+            if (!dragActive) return;
+            e.preventDefault();
+            setDragActive(false);
+            const dropped = Array.from(e.dataTransfer?.files || []);
+            if (page === 'products' && !busy && !loading && !fatal && dropped.length)
+              void importDropped(dropped);
+          }}
+        >
           <div hidden={page !== 'collection'}>
             {!loading && !fatal ? (
               <ShopCollection
@@ -532,15 +685,41 @@ export default function App() {
           ) : null}
           {page === 'products' ? (
             <>
-              <div className="page-heading">
+              <div className="page-heading products-heading">
                 <div>
                   <h1>商品资料</h1>
-                  <p>导入、确认、保存，然后选择你的店铺。</p>
+                  <p>导入、核对并保存商品，再按店铺批量保存草稿</p>
                 </div>
-                <button className="button" onClick={() => setHelp(true)}>
-                  <Download size={16} />
-                  模板下载
-                </button>
+                <div className="page-actions">
+                  <button className="button ghost" onClick={() => setHelp(true)}>
+                    <Download size={15} strokeWidth={1.75} />
+                    模板下载
+                  </button>
+                  {data.products.length ? (
+                    <>
+                      <button
+                        className="button"
+                        disabled={busy || !!fatal || loading}
+                        onClick={() => importData('folder')}
+                      >
+                        <FolderOpen size={16} strokeWidth={1.75} />
+                        选择文件夹
+                      </button>
+                      <button
+                        className="button primary"
+                        disabled={busy || !!fatal || loading}
+                        onClick={() => importData('excel')}
+                      >
+                        {busy ? (
+                          <LoaderCircle size={16} strokeWidth={1.75} className="spin" />
+                        ) : (
+                          <Upload size={16} strokeWidth={1.75} />
+                        )}
+                        {busy ? '正在识别…' : '上传 Excel'}
+                      </button>
+                    </>
+                  ) : null}
+                </div>
               </div>
               {progress.tasks.length ? (
                 <section className="execution-banner" aria-label="商品执行进度入口">
@@ -559,338 +738,425 @@ export default function App() {
                     </p>
                   </div>
                   <button className="button" onClick={() => setProgressOpen(true)}>
-                    <ClipboardList size={16} />
+                    <ClipboardList size={16} strokeWidth={1.75} />
                     查看执行进度
                   </button>
                 </section>
               ) : null}
-              <ol className="steps">
-                {['导入资料', '确认识别结果', '保存商品资料', '选择店铺'].map((step, i) => (
-                  <li
-                    key={step}
-                    className={i === (pending ? 1 : data.products.length ? 2 : 0) ? 'current' : ''}
+              {!data.products.length ? (
+                <div className="products-onboarding">
+                  <ol className="steps">
+                    {['导入资料', '确认识别结果', '保存商品资料', '选择店铺'].map((step, i) => (
+                      <li key={step} className={i === (pending ? 1 : 0) ? 'current' : ''}>
+                        <span>{i + 1}</span>
+                        {step}
+                        {i < 3 ? <div className="step-line" /> : null}
+                      </li>
+                    ))}
+                  </ol>
+                  <section
+                    className={`import-panel ${busy ? 'busy' : ''}`}
+                    aria-label="导入商品资料"
                   >
-                    <span>{i + 1}</span>
-                    {step}
-                    {i < 3 ? <div className="step-line" /> : null}
-                  </li>
-                ))}
-              </ol>
-              <section className={`import-panel ${busy ? 'busy' : ''}`} aria-label="导入商品资料">
-                <div className="import-header">
-                  <span className="import-symbol">
-                    <Upload size={23} />
-                  </span>
-                  <div>
-                    <h2>让商品资料就位</h2>
-                    <p>Excel 填商品资料，图片可在 App 中批量添加。</p>
-                  </div>
-                </div>
-                <div className="import-options">
-                  <button
-                    className="import-option"
-                    disabled={busy || !!fatal || loading}
-                    onClick={() => importData('excel')}
-                  >
-                    <span className="file-symbol">
-                      <FileSpreadsheet size={25} />
-                    </span>
-                    <div>
-                      <strong>上传 Excel</strong>
-                      <span>读取商品、规格和内嵌图片</span>
+                    <div className="import-header">
+                      <span className="import-symbol">
+                        <Upload size={18} strokeWidth={1.75} />
+                      </span>
+                      <div>
+                        <h2>第一件商品，从这里导入</h2>
+                        <p>Excel 填商品资料，图片支持内嵌读取，也可在导入后批量补充</p>
+                      </div>
                     </div>
-                    <ArrowRight size={18} />
-                  </button>
-                  <button
-                    className="import-option"
-                    disabled={busy || !!fatal || loading}
-                    onClick={() => importData('folder')}
-                  >
-                    <span className="file-symbol folder">
-                      <FolderOpen size={25} />
-                    </span>
-                    <div>
-                      <strong>选择文件夹</strong>
-                      <span>一起匹配表格、主图和详情图</span>
-                    </div>
-                    <ArrowRight size={18} />
-                  </button>
-                </div>
-                <div className="import-bottom">
-                  <span>
-                    {busy ? (
-                      <>
-                        <LoaderCircle size={14} className="spin" />
-                        正在识别资料，请稍候…
-                      </>
-                    ) : (
-                      '支持单规格、多规格 .xlsx · 可自动提取内嵌图片，也可导入后批量添加'
-                    )}
-                  </span>
-                  {downloadButtons}
-                </div>
-              </section>
-              <section className="library" aria-label="已保存商品">
-                <div className="library-heading">
-                  <div>
-                    <h2>
-                      <Boxes size={16} />
-                      已保存商品 <span className="count-pill">{data.products.length}</span>
-                    </h2>
-                    <p>
-                      {shareMode
-                        ? '勾选要分享的商品，可跨页选择。'
-                        : '核对资料后，勾选商品并选择目标店铺。'}
-                    </p>
-                  </div>
-                  <button
-                    className="button"
-                    disabled={!!exportingId || !data.products.length}
-                    aria-pressed={shareMode}
-                    onClick={() => {
-                      setShareMode(!shareMode);
-                      setShareIds(new Set());
-                    }}
-                  >
-                    <Download size={15} />
-                    {shareMode ? '取消选择导出' : '批量导出资料'}
-                  </button>
-                  <label className="search">
-                    <Search size={17} />
-                    <input
-                      aria-label="搜索商品"
-                      placeholder="搜索商品名称或编码"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                    {search ? (
+                    <div className="import-options">
                       <button
-                        className="icon-button small"
-                        aria-label="清空搜索"
-                        onClick={() => setSearch('')}
+                        className="import-option"
+                        disabled={busy || !!fatal || loading}
+                        onClick={() => importData('excel')}
                       >
-                        <X size={14} />
+                        <span className="file-symbol">
+                          <FileSpreadsheet size={18} strokeWidth={1.75} />
+                        </span>
+                        <div>
+                          <strong>上传 Excel</strong>
+                          <span>读取单规格、多规格 .xlsx 与内嵌图片</span>
+                        </div>
+                        <ArrowRight size={16} strokeWidth={1.75} />
+                      </button>
+                      <button
+                        className="import-option"
+                        disabled={busy || !!fatal || loading}
+                        onClick={() => importData('folder')}
+                      >
+                        <span className="file-symbol folder">
+                          <FolderOpen size={18} strokeWidth={1.75} />
+                        </span>
+                        <div>
+                          <strong>选择文件夹</strong>
+                          <span>自动匹配表格、主图和详情图</span>
+                        </div>
+                        <ArrowRight size={16} strokeWidth={1.75} />
+                      </button>
+                    </div>
+                    <div className="import-bottom">
+                      <span>
+                        {busy ? (
+                          <>
+                            <LoaderCircle size={14} className="spin" />
+                            正在识别资料，请稍候…
+                          </>
+                        ) : (
+                          '还没有表格？按目标平台下载空白模板或填写示例'
+                        )}
+                      </span>
+                      {downloadButtons}
+                    </div>
+                  </section>
+                </div>
+              ) : (
+                <section className="library-card" aria-label="已保存商品">
+                  <div className="library-toolbar">
+                    <div className="filters" aria-label="商品筛选">
+                      {[
+                        ['all', '全部商品', data.products.length],
+                        ['ready', '本机检查通过', readyCount],
+                        ['incomplete', '待补充', data.products.length - readyCount],
+                      ].map(([key, label, n]) => (
+                        <button
+                          key={key}
+                          aria-pressed={filter === key}
+                          className={filter === key ? 'active' : ''}
+                          onClick={() => setFilter(String(key))}
+                        >
+                          {label}
+                          <span>{n}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="library-toolbar-right">
+                      <label className="search">
+                        <Search size={16} strokeWidth={1.75} />
+                        <input
+                          aria-label="搜索商品"
+                          placeholder="搜索商品名称或编码"
+                          value={search}
+                          onChange={(e) => setSearch(e.target.value)}
+                        />
+                        {search ? (
+                          <button
+                            className="icon-button small"
+                            aria-label="清空搜索"
+                            onClick={() => setSearch('')}
+                          >
+                            <X size={14} strokeWidth={1.75} />
+                          </button>
+                        ) : (
+                          <kbd className="kbd-hint" aria-hidden="true">
+                            Ctrl K
+                          </kbd>
+                        )}
+                      </label>
+                      <button
+                        className={`button${shareMode ? ' active-toggle' : ''}`}
+                        disabled={!!exportingId || !data.products.length}
+                        aria-pressed={shareMode}
+                        onClick={() => {
+                          setShareMode(!shareMode);
+                          setShareIds(new Set());
+                        }}
+                      >
+                        <Download size={16} strokeWidth={1.75} />
+                        {shareMode ? '退出批量导出' : '批量导出资料'}
+                      </button>
+                    </div>
+                  </div>
+                  {shareMode ? (
+                    <div className="library-mode-bar">
+                      批量导出模式：勾选要分享的商品（可跨页，最多 50 件），单件导出含图
+                      Excel，多件打包为 ZIP
+                    </div>
+                  ) : null}
+                  {rows.length ? (
+                    <div className="table-scroll library-table-wrap">
+                      <table className="products-table">
+                        <thead>
+                          <tr>
+                            <th className="check-cell">
+                              <input
+                                type="checkbox"
+                                aria-label={
+                                  shareMode ? '选择本页要导出的商品' : '选择本页本机检查通过的商品'
+                                }
+                                checked={
+                                  checkableRows.length > 0 &&
+                                  checkableRows.every((p) => checkedIds.has(p.id))
+                                }
+                                disabled={!checkableRows.length || (shareMode && !!exportingId)}
+                                onChange={(e) =>
+                                  toggle(
+                                    checkableRows.map((p) => p.id),
+                                    e.target.checked,
+                                  )
+                                }
+                              />
+                            </th>
+                            <th>商品信息</th>
+                            <th>价格与规格</th>
+                            <th>资料状态</th>
+                            <th className="align-right">操作</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map((p) => {
+                            const shopFor =
+                              data.shops.find((s) => s.id === p.shopId) ||
+                              data.shops.find((s) => s.name.trim() === p.expectedShop.trim());
+                            const target: PlatformId = shopFor
+                              ? normalizePlatform(shopFor.platform)
+                              : isDouyinProduct(p)
+                                ? 'douyin'
+                                : isTaobaoProduct(p)
+                                  ? 'taobao'
+                                  : 'pdd';
+                            const issues = problems(p, target);
+                            const missingImages = missingSkuImages(p, target).length;
+                            const platform = platformMeta(target);
+                            const enabled = platform.enabled;
+                            const image = p.images[p.main[0]];
+                            const lastUploadTask = data.tasks
+                              .filter(
+                                (t) =>
+                                  t.shopName &&
+                                  (t.productSnapshot?.id === p.id || (p.code && t.code === p.code)),
+                              )
+                              .sort(
+                                (a, b) =>
+                                  new Date(b.time || 0).getTime() - new Date(a.time || 0).getTime(),
+                              )[0];
+                            const isChecked =
+                              checkedIds.has(p.id) && (shareMode || (!issues.length && enabled));
+                            return (
+                              <tr key={p.id} className={isChecked ? 'selected' : undefined}>
+                                <td className="check-cell">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`选择 ${p.title || p.code}`}
+                                    checked={isChecked}
+                                    disabled={
+                                      shareMode ? !!exportingId : !!issues.length || !enabled
+                                    }
+                                    onChange={(e) => toggle([p.id], e.target.checked)}
+                                  />
+                                </td>
+                                <td>
+                                  <div className="product-info">
+                                    {image ? (
+                                      <button
+                                        type="button"
+                                        className="product-thumb-btn"
+                                        title="点击查看大图"
+                                        aria-label={`查看大图 ${p.title || p.code}`}
+                                        onClick={() => setPreviewProduct(p)}
+                                      >
+                                        <img src={image.url} alt={p.title} width={48} height={48} />
+                                      </button>
+                                    ) : (
+                                      <span className="product-placeholder">
+                                        <Boxes size={18} strokeWidth={1.5} />
+                                      </span>
+                                    )}
+                                    <div className="product-meta">
+                                      <strong>{p.title || '商品标题待补充'}</strong>
+                                      <div className="product-sub">
+                                        <button
+                                          type="button"
+                                          className="product-code-btn"
+                                          title="点击复制商品编码"
+                                          onClick={async () => {
+                                            try {
+                                              await navigator.clipboard.writeText(p.code);
+                                              setCopiedCode(p.id);
+                                              setTimeout(() => setCopiedCode(''), 1400);
+                                            } catch {}
+                                          }}
+                                        >
+                                          {copiedCode === p.id ? '已复制' : p.code}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className={`platform-chip-btn platform-${target}`}
+                                          aria-label={`设置 ${p.title || p.code} 的目标平台`}
+                                          aria-haspopup="menu"
+                                          aria-expanded={platformMenu?.product.id === p.id}
+                                          title="点击设置目标平台"
+                                          disabled={updatingPlatformId === p.id || running}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            const rect = e.currentTarget.getBoundingClientRect();
+                                            setPlatformMenu((prev) =>
+                                              prev?.product.id === p.id
+                                                ? null
+                                                : {
+                                                    product: p,
+                                                    current: target,
+                                                    top: rect.bottom + 6,
+                                                    left: rect.left,
+                                                  },
+                                            );
+                                          }}
+                                        >
+                                          {platform.label}
+                                        </button>
+                                        {lastUploadTask?.shopName ? (
+                                          <span
+                                            className="product-last-shop"
+                                            title={`最近一次上传店铺：${lastUploadTask.shopName}`}
+                                          >
+                                            最近上传：{lastUploadTask.shopName}
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td>
+                                  <div className="price">
+                                    <strong>{lowestPrice(p)}</strong>
+                                    <span>{p.skus.length} 个规格</span>
+                                  </div>
+                                </td>
+                                <td>
+                                  {enabled ? (
+                                    <Status
+                                      complete={!issues.length && !missingImages}
+                                      note={
+                                        !issues.length && missingImages ? '规格图待确认' : undefined
+                                      }
+                                    />
+                                  ) : (
+                                    <span className="status neutral">{platform.label}暂未开放</span>
+                                  )}
+                                  <span className="cell-detail">
+                                    {issues.length
+                                      ? `${issues.length} 项待处理`
+                                      : `${p.main.length} 张主图 · ${p.detail.length} 张详情图`}
+                                  </span>
+                                </td>
+                                <td className="align-right">
+                                  <div className="row-actions">
+                                    <button
+                                      className="button row-action-btn"
+                                      onClick={() => setPending([structuredClone(p)])}
+                                    >
+                                      编辑资料
+                                    </button>
+                                    <button
+                                      className="text-button row-export-btn"
+                                      disabled={!!exportingId}
+                                      title="导出含图 Excel"
+                                      onClick={async () => {
+                                        setExportingId(p.id);
+                                        try {
+                                          if (await window.desktop.exportProduct(p))
+                                            setNotice(
+                                              '含图 Excel 已导出，可直接发给同事或导入其他电脑',
+                                            );
+                                        } catch (e) {
+                                          setNotice((e as Error).message);
+                                        } finally {
+                                          setExportingId('');
+                                        }
+                                      }}
+                                    >
+                                      {exportingId === p.id ? '导出中…' : '导出'}
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="empty">
+                      <span className="empty-symbol">
+                        <Inbox size={28} strokeWidth={1.5} />
+                      </span>
+                      <h3>没有匹配的商品</h3>
+                      <p>调整搜索关键词或筛选条件，查看已保存资料</p>
+                    </div>
+                  )}
+                  {pageCount > 1 ? (
+                    <div className="library-foot">
+                      <span className="library-foot-meta">共 {visible.length} 件商品</span>
+                      <div className="pagination">
+                        <span>
+                          第 {currentPage + 1} / {pageCount} 页
+                        </span>
+                        <button
+                          className="icon-button"
+                          aria-label="上一页"
+                          disabled={!currentPage}
+                          onClick={() => setListPage((p) => p - 1)}
+                        >
+                          <ChevronLeft size={16} strokeWidth={1.75} />
+                        </button>
+                        <button
+                          className="icon-button"
+                          aria-label="下一页"
+                          disabled={currentPage === pageCount - 1}
+                          onClick={() => setListPage((p) => p + 1)}
+                        >
+                          <ChevronRight size={16} strokeWidth={1.75} />
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </section>
+              )}
+              {selectionCount > 0 || shareMode ? (
+                <div className={`batch-bar${selectionCount ? ' active' : ''}`}>
+                  <div>
+                    <strong>已选择 {selectionCount} 件商品</strong>
+                    <span>
+                      {shareMode
+                        ? '一次最多 50 件，单件保存为含图 Excel，多件保存为 ZIP'
+                        : '选择目标店铺，在已连接浏览器填写并保存草稿'}
+                    </span>
+                  </div>
+                  <div className="batch-bar-actions">
+                    {selectionCount > 0 ? (
+                      <button
+                        className="button"
+                        onClick={() =>
+                          shareMode ? setShareIds(new Set()) : setSelected(new Set())
+                        }
+                      >
+                        清空选择
                       </button>
                     ) : null}
-                  </label>
-                </div>
-                <div className="filters" aria-label="商品筛选">
-                  {[
-                    ['all', '全部商品', data.products.length],
-                    ['ready', '本机检查通过', readyCount],
-                    ['incomplete', '待补充', data.products.length - readyCount],
-                  ].map(([key, label, n]) => (
-                    <button
-                      key={key}
-                      aria-pressed={filter === key}
-                      className={filter === key ? 'active' : ''}
-                      onClick={() => setFilter(String(key))}
-                    >
-                      {label}
-                      <span>{n}</span>
-                    </button>
-                  ))}
-                </div>
-                {rows.length ? (
-                  <div className="table-scroll">
-                    <table className="products-table">
-                      <thead>
-                        <tr>
-                          <th className="check-cell">
-                            <input
-                              type="checkbox"
-                              aria-label={
-                                shareMode ? '选择本页要导出的商品' : '选择本页本机检查通过的商品'
-                              }
-                              checked={
-                                checkableRows.length > 0 &&
-                                checkableRows.every((p) => checkedIds.has(p.id))
-                              }
-                              disabled={!checkableRows.length || (shareMode && !!exportingId)}
-                              onChange={(e) =>
-                                toggle(
-                                  checkableRows.map((p) => p.id),
-                                  e.target.checked,
-                                )
-                              }
-                            />
-                          </th>
-                          <th>商品</th>
-                          <th>规格与价格</th>
-                          <th>资料状态</th>
-                          <th className="align-right">操作</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rows.map((p) => {
-                          const shopFor =
-                            data.shops.find((s) => s.id === p.shopId) ||
-                            data.shops.find((s) => s.name.trim() === p.expectedShop.trim());
-                          const target: PlatformId = shopFor
-                            ? normalizePlatform(shopFor.platform)
-                            : isDouyinProduct(p)
-                              ? 'douyin'
-                              : isTaobaoProduct(p)
-                                ? 'taobao'
-                                : 'pdd';
-                          const issues = problems(p, target);
-                          const missingImages = missingSkuImages(p, target).length;
-                          const platform = platformMeta(target);
-                          const enabled = platform.enabled;
-                          const image = p.images[p.main[0]];
-                          return (
-                            <tr key={p.id}>
-                              <td className="check-cell">
-                                <input
-                                  type="checkbox"
-                                  aria-label={`选择 ${p.title || p.code}`}
-                                  checked={
-                                    checkedIds.has(p.id) &&
-                                    (shareMode || (!issues.length && enabled))
-                                  }
-                                  disabled={shareMode ? !!exportingId : !!issues.length || !enabled}
-                                  onChange={(e) => toggle([p.id], e.target.checked)}
-                                />
-                              </td>
-                              <td>
-                                <div className="product-info">
-                                  {image ? (
-                                    <img src={image.url} alt={p.title} width={54} height={54} />
-                                  ) : (
-                                    <span className="product-placeholder">
-                                      <Boxes size={21} />
-                                    </span>
-                                  )}
-                                  <div>
-                                    <strong>{p.title || '商品标题待补充'}</strong>
-                                    <span>{p.code}</span>
-                                  </div>
-                                </div>
-                              </td>
-                              <td>
-                                <div className="price">
-                                  {lowestPrice(p)}
-                                  <span>{p.skus.length} 个规格</span>
-                                </div>
-                              </td>
-                              <td>
-                                {enabled ? (
-                                  <Status
-                                    complete={!issues.length && !missingImages}
-                                    note={
-                                      !issues.length && missingImages ? '规格图待确认' : undefined
-                                    }
-                                  />
-                                ) : (
-                                  <span className="status neutral">{platform.label}暂未开放</span>
-                                )}
-                                <span className="cell-detail">
-                                  {issues.length
-                                    ? `${issues.length} 项待处理`
-                                    : `${p.main.length} 张主图 · ${p.detail.length} 张详情图`}
-                                </span>
-                              </td>
-                              <td className="align-right">
-                                <button
-                                  className="text-button"
-                                  onClick={() => setPending([structuredClone(p)])}
-                                >
-                                  编辑资料
-                                </button>
-                                <button
-                                  className="text-button"
-                                  disabled={!!exportingId}
-                                  onClick={async () => {
-                                    setExportingId(p.id);
-                                    try {
-                                      if (await window.desktop.exportProduct(p))
-                                        setNotice(
-                                          '含图 Excel 已导出，可直接发给同事或导入其他电脑',
-                                        );
-                                    } catch (e) {
-                                      setNotice((e as Error).message);
-                                    } finally {
-                                      setExportingId('');
-                                    }
-                                  }}
-                                >
-                                  {exportingId === p.id ? '正在导出…' : '导出含图 Excel'}
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                    {shareMode ? (
+                      <button
+                        className="button primary"
+                        disabled={!shareIds.size || shareIds.size > 50 || !!exportingId}
+                        onClick={() => void shareFiles()}
+                      >
+                        <Download size={16} strokeWidth={1.75} />
+                        {exportingId === 'selection' ? '正在导出…' : '导出所选资料'}
+                      </button>
+                    ) : (
+                      <button
+                        className="button primary"
+                        disabled={!chosen.length || running}
+                        onClick={() => setPicking(true)}
+                      >
+                        <Store size={16} strokeWidth={1.75} />
+                        选择店铺
+                      </button>
+                    )}
                   </div>
-                ) : (
-                  <div className="empty">
-                    <span className="empty-symbol">
-                      <Inbox size={34} />
-                    </span>
-                    <h3>{data.products.length ? '没有匹配的商品' : '第一件商品，从这里开始'}</h3>
-                    <p>
-                      {data.products.length
-                        ? '调整搜索或筛选，查看已保存资料。'
-                        : '导入资料后确认保存，商品会显示在这里。'}
-                    </p>
-                  </div>
-                )}
-                {pageCount > 1 ? (
-                  <div className="pagination">
-                    <span>
-                      第 {currentPage + 1} / {pageCount} 页
-                    </span>
-                    <button
-                      className="icon-button"
-                      aria-label="上一页"
-                      disabled={!currentPage}
-                      onClick={() => setListPage((p) => p - 1)}
-                    >
-                      <ChevronLeft size={17} />
-                    </button>
-                    <button
-                      className="icon-button"
-                      aria-label="下一页"
-                      disabled={currentPage === pageCount - 1}
-                      onClick={() => setListPage((p) => p + 1)}
-                    >
-                      <ChevronRight size={17} />
-                    </button>
-                  </div>
-                ) : null}
-              </section>
-              <div className={`batch-bar${selectionCount ? ' active' : ''}`}>
-                <div>
-                  <strong>已选择 {selectionCount} 件商品</strong>
-                  <span>
-                    {shareMode
-                      ? '一次最多 50 件。单件保存为含图 Excel，多件保存为 ZIP。'
-                      : chosen.length
-                        ? '选择目标店铺，在已连接浏览器填写并保存草稿。'
-                        : '勾选本机检查通过的商品后，继续下一步。'}
-                  </span>
                 </div>
-                {shareMode ? (
-                  <button
-                    className="button primary"
-                    disabled={!shareIds.size || shareIds.size > 50 || !!exportingId}
-                    onClick={() => void shareFiles()}
-                  >
-                    <Download size={16} />
-                    {exportingId === 'selection' ? '正在导出…' : '导出所选资料'}
-                  </button>
-                ) : (
-                  <button
-                    className="button primary"
-                    disabled={!chosen.length || running}
-                    onClick={() => setPicking(true)}
-                  >
-                    <Store size={16} />
-                    选择店铺
-                  </button>
-                )}
-              </div>
+              ) : null}
             </>
           ) : null}
           {page === 'settings' ? (
@@ -904,6 +1170,7 @@ export default function App() {
               onBrowserSetup={showBrowserSetup}
               onAgentSettings={() => setAgentSettings(true)}
               onUpdates={showUpdates}
+              onOpenSandbox={() => setPage('sandbox')}
               onDataFolder={() => {
                 if (window.desktop)
                   void window.desktop
@@ -912,7 +1179,9 @@ export default function App() {
               }}
             />
           ) : null}
-          {page === 'sandbox' ? <SandboxTest shops={data.shops} /> : null}
+          {page === 'sandbox' ? (
+            <SandboxTest shops={data.shops} onBack={() => setPage('settings')} />
+          ) : null}
           {page === 'shops' ? (
             <ShopManagement
               shops={data.shops}
@@ -925,20 +1194,11 @@ export default function App() {
               onEdit={setShopEditor}
               onLogin={setLoginShop}
               onRemove={async (shop) => {
-                if (
-                  !window.confirm(
-                    `删除店铺「${shop.name}」？\n只删这条店铺记录，商品资料与执行记录都会保留。`,
-                  )
-                )
-                  return;
-                try {
-                  const next = await window.desktop.removeShop(shop.id);
-                  acceptWorkspace(next);
-                  // 删的正好是当前选中的店：挪到还剩下的第一家，别停在已删除的记录上。
-                  if (shop.id === activeShopId) setActiveShopId(next.shops[0]?.id ?? '');
-                } catch (error) {
-                  window.alert((error as Error).message);
-                }
+                const next = await window.desktop.removeShop(shop.id);
+                acceptWorkspace(next);
+                // 删的正好是当前选中的店：挪到还剩下的第一家，别停在已删除的记录上。
+                if (shop.id === activeShopId) setActiveShopId(next.shops[0]?.id ?? '');
+                setNotice(`已删除店铺「${shop.name}」`);
               }}
               disabled={!!fatal || loading || running}
             />
@@ -948,7 +1208,7 @@ export default function App() {
               <div className="page-heading">
                 <div>
                   <h1>执行记录</h1>
-                  <p>查看历史结果、失败原因和处理过程，历史记录不影响重新执行。</p>
+                  <p>查看历史结果、失败原因和处理过程，历史记录不影响重新执行</p>
                 </div>
                 <span className="count-pill">
                   {data.tasks.filter((t) => !t.clearedAt && taskIsHistory(t)).length} 条记录
@@ -966,12 +1226,12 @@ export default function App() {
               ) : (
                 <div className="empty page-empty">
                   <span className="empty-symbol">
-                    <ClipboardList size={34} />
+                    <ClipboardList size={28} strokeWidth={1.5} />
                   </span>
                   <h3>还没有执行记录</h3>
-                  <p>保存商品资料、选择店铺后，历史结果会显示在这里。</p>
+                  <p>保存商品资料、选择店铺后，历史结果会显示在这里</p>
                   <button className="text-button" onClick={() => setPage('products')}>
-                    去导入商品 <ArrowRight size={14} />
+                    去导入商品 <ArrowRight size={14} strokeWidth={1.75} />
                   </button>
                 </div>
               )}
@@ -980,7 +1240,7 @@ export default function App() {
         </main>
         <footer className="statusbar">
           <span>
-            <HardDrive size={13} />
+            <HardDrive size={14} strokeWidth={1.75} />
             本机资料库 <span className="status-divider">·</span> 桌面版 {data.version}
           </span>
           <span>
@@ -1113,6 +1373,93 @@ export default function App() {
         />
       ) : null}
       {help ? <TemplateDownload onClose={() => setHelp(false)} actions={downloadButtons} /> : null}
+      {dragActive ? (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay-card">
+            <Upload size={26} strokeWidth={1.65} />
+            <strong>松开鼠标直接导入商品资料</strong>
+            <span>支持拖入单份/多份 .xlsx 表格，或整个商品资料文件夹</span>
+          </div>
+        </div>
+      ) : null}
+      {previewProduct ? (
+        <div
+          className="product-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="商品大图预览"
+          onClick={() => setPreviewProduct(null)}
+        >
+          <div className="product-lightbox-card" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="icon-button product-lightbox-close"
+              aria-label="关闭大图预览"
+              onClick={() => setPreviewProduct(null)}
+            >
+              <X size={16} strokeWidth={1.75} />
+            </button>
+            <div className="product-lightbox-media">
+              {previewProduct.images[previewProduct.main[0]] ? (
+                <img
+                  src={previewProduct.images[previewProduct.main[0]].url}
+                  alt={previewProduct.title}
+                />
+              ) : null}
+            </div>
+            <div className="product-lightbox-foot">
+              <div className="product-lightbox-info">
+                <strong>{previewProduct.title || '商品标题待补充'}</strong>
+                <span>
+                  <code>{previewProduct.code}</code> · {lowestPrice(previewProduct)} ·{' '}
+                  {previewProduct.skus.length} 个规格 · {previewProduct.main.length} 张主图
+                </span>
+              </div>
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => {
+                  const targetProd = previewProduct;
+                  setPreviewProduct(null);
+                  setPending([structuredClone(targetProd)]);
+                }}
+              >
+                编辑资料
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {platformMenu ? (
+        <div
+          className="platform-popover"
+          role="menu"
+          aria-label="选择目标平台"
+          style={{ top: platformMenu.top, left: platformMenu.left }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {PLATFORM_ORDER.map((id) => {
+            const active = platformMenu.current === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                className={`platform-popover-item${active ? ' active' : ''}`}
+                onClick={() => {
+                  const targetProduct = platformMenu.product;
+                  setPlatformMenu(null);
+                  if (id !== platformMenu.current) void changeProductPlatform(targetProduct, id);
+                }}
+              >
+                <span className={`platform-dot platform-${id}`} aria-hidden="true" />
+                <span>{platformMeta(id).label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }

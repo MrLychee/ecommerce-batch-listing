@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   Clipboard,
   FilePlus2,
@@ -41,7 +42,7 @@ function CheckRow({ check }: { check: SandboxCheck }) {
   );
 }
 
-export function SandboxTest({ shops }: { shops: Shop[] }) {
+export function SandboxTest({ shops, onBack }: { shops: Shop[]; onBack?: () => void }) {
   const douyinShops = shops.filter((shop) => shop.platform === 'douyin');
   const [shopId, setShopId] = useState(douyinShops[0]?.id ?? '');
   const [live, setLive] = useState<SandboxCheck[]>([]);
@@ -138,23 +139,32 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
 
   return (
     <section className="settings sandbox" aria-label="隔离测试">
-      <div className="section-head">
+      <div className="page-heading">
         <div>
-          <h2>隔离测试</h2>
+          <h1>隔离测试</h1>
           <p>
-            在临时目录里把离线部分跑一遍：模板能不能读、资料导出再导入会不会丢字段、属性表生成、资料库读写与单写入者锁、停止闸门、图片规则。
-            <strong>不联网、不碰真实资料库、不读店铺密码</strong>，跑完临时目录自动删除。
+            在临时目录离线校验模板解析、导出再导入、属性表生成、资料库锁、停止闸门与图片规则；
+            <strong>不联网、不碰真实资料库、不读店铺密码</strong>
           </p>
         </div>
+        {onBack ? (
+          <button className="button" type="button" onClick={onBack}>
+            <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+            返回设置
+          </button>
+        ) : null}
       </div>
 
       <div className="settings-list">
         <article className="settings-card">
           <div className="settings-row">
+            <span className="settings-icon" aria-hidden="true">
+              <FlaskConical size={16} strokeWidth={1.75} />
+            </span>
             <div className="settings-copy">
-              <h3>跑一次隔离测试</h3>
+              <h3>离线全项隔离测试</h3>
               <p className="quiet-note">
-                需要登录态才能验的用例（真店只读、建草稿读回删除、串店防护）会明确标成「跳过」，不会假装通过。
+                需要登录态才能验证的用例（真店只读、建草稿读回删除、串店防护）会明确标成「跳过」，不会假装通过
               </p>
             </div>
             <div className="settings-actions">
@@ -164,7 +174,7 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
                 onClick={() => void run()}
                 disabled={running}
               >
-                <FlaskConical size={14} aria-hidden="true" />
+                <FlaskConical size={15} strokeWidth={1.75} aria-hidden="true" />
                 {running ? '正在检查…' : report ? '再跑一次' : '开始隔离测试'}
               </button>
               <button
@@ -173,7 +183,7 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
                 onClick={() => void copy()}
                 disabled={!report}
               >
-                <Clipboard size={14} aria-hidden="true" />
+                <Clipboard size={15} strokeWidth={1.75} aria-hidden="true" />
                 {copied ? '已复制' : '复制报告'}
               </button>
             </div>
@@ -182,41 +192,43 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
 
         <article className="settings-card">
           <div className="settings-row">
+            <span className="settings-icon" aria-hidden="true">
+              <Radio size={16} strokeWidth={1.75} />
+            </span>
             <div className="settings-copy">
-              <h3>真店只读校验（需要登录态）</h3>
+              <h3>真店联调校验（需要登录态）</h3>
               <p className="quiet-note">
-                只打开抖店商品列表页，GET
-                两个只读接口（在售商品首页、店铺资质），核对当前登录的店铺编号是否就是记录里绑定的那家。
-                <strong>不点任何按钮、不写后台数据</strong>
-                ；编号不一致会直接判失败，因为那就是串店。
+                只打开抖店商品列表页并读取只读接口核对店铺编号（不点按钮、不写数据）；建草稿用例会真建一条「测试勿动」草稿并在读回后立即删除
               </p>
             </div>
-            <div className="settings-actions">
-              <select
-                aria-label="选择要核对的抖店店铺"
-                value={shopId}
-                onChange={(e) => setShopId(e.target.value)}
-                disabled={liveRunning || !douyinShops.length}
-              >
-                {douyinShops.length ? (
-                  douyinShops.map((shop) => (
-                    <option key={shop.id} value={shop.id}>
-                      {shop.name}
-                      {shop.douyinShopId ? `（${shop.douyinShopId}）` : '（未绑定编号）'}
-                    </option>
-                  ))
-                ) : (
-                  <option value="">还没有抖店店铺</option>
-                )}
-              </select>
+          </div>
+          <div className="sandbox-live-bar">
+            <select
+              aria-label="选择要核对的抖店店铺"
+              value={shopId}
+              onChange={(e) => setShopId(e.target.value)}
+              disabled={liveRunning || !douyinShops.length}
+            >
+              {douyinShops.length ? (
+                douyinShops.map((shop) => (
+                  <option key={shop.id} value={shop.id}>
+                    {shop.name}
+                    {shop.douyinShopId ? `（${shop.douyinShopId}）` : '（未绑定编号）'}
+                  </option>
+                ))
+              ) : (
+                <option value="">还没有抖店店铺</option>
+              )}
+            </select>
+            <div className="sandbox-live-actions">
               <button
                 className="button"
                 type="button"
                 onClick={() => void runLive()}
                 disabled={liveRunning || !shopId}
               >
-                <Radio size={14} aria-hidden="true" />
-                {liveRunning ? '正在读…' : '跑真店只读校验'}
+                <Radio size={15} strokeWidth={1.75} aria-hidden="true" />
+                {liveRunning ? '正在读…' : '真店只读校验'}
               </button>
               <button
                 className="button"
@@ -226,8 +238,8 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
                   draftRunning || !douyinShops.find((shop) => shop.id === shopId)?.douyinShopId
                 }
               >
-                <FilePlus2 size={14} aria-hidden="true" />
-                {draftRunning ? '正在建草稿…' : '跑真店建草稿→读回→删除'}
+                <FilePlus2 size={15} strokeWidth={1.75} aria-hidden="true" />
+                {draftRunning ? '正在建草稿…' : '建草稿→读回→删除'}
               </button>
               <button
                 className="button"
@@ -235,30 +247,30 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
                 onClick={() => void runGuard()}
                 disabled={guardRunning || !shopId}
               >
-                <ShieldAlert size={14} aria-hidden="true" />
-                {guardRunning ? '正在验证…' : '跑串店防护反向验证'}
+                <ShieldAlert size={15} strokeWidth={1.75} aria-hidden="true" />
+                {guardRunning ? '正在验证…' : '串店防护反向验证'}
               </button>
             </div>
           </div>
-          {liveError ? <p className="sandbox-error">{liveError}</p> : null}
+          {liveError ? <p className="sandbox-error sandbox-card-pad">{liveError}</p> : null}
           {live.length ? (
-            <ul className="sandbox-list">
+            <ul className="sandbox-list sandbox-card-pad">
               {live.map((check) => (
                 <CheckRow key={check.id} check={check} />
               ))}
             </ul>
           ) : null}
-          {guardError ? <p className="sandbox-error">{guardError}</p> : null}
+          {guardError ? <p className="sandbox-error sandbox-card-pad">{guardError}</p> : null}
           {guard.length ? (
-            <ul className="sandbox-list">
+            <ul className="sandbox-list sandbox-card-pad">
               {guard.map((check) => (
                 <CheckRow key={check.id} check={check} />
               ))}
             </ul>
           ) : null}
-          {draftError ? <p className="sandbox-error">{draftError}</p> : null}
+          {draftError ? <p className="sandbox-error sandbox-card-pad">{draftError}</p> : null}
           {draft.length ? (
-            <ul className="sandbox-list">
+            <ul className="sandbox-list sandbox-card-pad">
               {draft.map((check) => (
                 <CheckRow key={check.id} check={check} />
               ))}

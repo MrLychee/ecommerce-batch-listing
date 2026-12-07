@@ -508,6 +508,9 @@ export interface DesktopApi {
   importData(
     kind: 'excel' | 'folder' | 'example',
   ): Promise<{ products: Product[]; failures: { file: string; reason: string }[] } | null>;
+  importDroppedFiles(
+    files: File[],
+  ): Promise<{ products: Product[]; failures: { file: string; reason: string }[] } | null>;
   supplement(): Promise<Asset[] | null>;
   saveProducts(products: Product[]): Promise<Workspace>;
   saveShop(input: ShopInput): Promise<Workspace>;
@@ -591,7 +594,27 @@ export interface DesktopApi {
     diagnosisId: string;
     proposalIndex: number;
   }): Promise<Workspace>;
+  mcpStatus(): Promise<McpStatus>;
+  mcpUpdate(input: Partial<McpConfig> & { rotateToken?: boolean }): Promise<McpStatus>;
+  mcpCopyConfig(): Promise<string>;
+  mcpCopyPrompt(): Promise<string>;
+  onWorkspaceChanged(listener: (workspace: Workspace) => void): () => void;
 }
+export type McpConfig = {
+  enabled: boolean;
+  port: number;
+};
+
+export type McpStatus = {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  url: string;
+  token: string;
+  toolCount: number;
+  error?: string;
+};
+
 export type EnvCheckStatus = 'ok' | 'warn' | 'fail';
 
 export type EnvCheckItem = {

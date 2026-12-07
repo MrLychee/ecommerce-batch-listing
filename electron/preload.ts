@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { DesktopApi } from '../src/types';
 const call = async (name: string, value?: unknown) => {
   const response = await ipcRenderer.invoke(name, value);
@@ -59,6 +59,18 @@ const api: DesktopApi = {
   copyExtensionPage: (browser) => call('browser:copy-extension-page', browser),
   load: () => call('workspace:load'),
   importData: (kind) => call('products:import', kind),
+  importDroppedFiles: (files) => {
+    const paths = Array.from(files || [])
+      .map((file) => {
+        try {
+          return webUtils.getPathForFile(file);
+        } catch {
+          return '';
+        }
+      })
+      .filter(Boolean);
+    return call('products:import-paths', paths);
+  },
   supplement: () => call('products:supplement'),
   saveProducts: (products) => call('products:save', products),
   saveShop: (input) => call('shops:save', input),
@@ -107,5 +119,15 @@ const api: DesktopApi = {
   testAgentConfig: (input) => call('agent:test', input),
   diagnoseTask: (input) => call('agent:diagnose', input),
   confirmAgentAction: (input) => call('agent:confirm', input),
+  mcpStatus: () => call('mcp:status'),
+  mcpUpdate: (input) => call('mcp:update', input),
+  mcpCopyConfig: () => call('mcp:copy-config'),
+  mcpCopyPrompt: () => call('mcp:copy-prompt'),
+  onWorkspaceChanged: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, ws: Parameters<typeof listener>[0]) =>
+      listener(ws);
+    ipcRenderer.on('workspace:changed', receive);
+    return () => ipcRenderer.removeListener('workspace:changed', receive);
+  },
 };
 contextBridge.exposeInMainWorld('desktop', api);

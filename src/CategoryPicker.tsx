@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, X } from 'lucide-react';
+import { Check, ChevronRight, FolderTree, X } from 'lucide-react';
 
 type Node = { id: number; name: string; leaf: boolean };
 type Detail = { id: number; path: string; names: string[]; leaf: boolean };
@@ -23,8 +23,9 @@ export function CategoryField({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="link-button category-open" onClick={() => setOpen(true)}>
-        从后台选择类目
+      <button type="button" className="button category-open" onClick={() => setOpen(true)}>
+        <FolderTree size={15} strokeWidth={1.75} aria-hidden="true" />
+        {value ? '更换后台类目' : '从后台选择类目'}
       </button>
       {open ? (
         <CategoryPicker

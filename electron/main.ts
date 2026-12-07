@@ -57,6 +57,7 @@ import { attributeSheetWorkbook } from './douyin-attribute-sheet';
 import { fetchCategoryAttributes } from './douyin-attribute-service';
 import { DouyinApiDraft } from './platforms/douyin-api-draft';
 import { AppUpdater } from './app-updater';
+import { LocalMcpServer, LISTING_SOP_TEXT } from './mcp-server';
 import { prepareAutomaticInstall, acknowledgeAutomaticInstall } from './auto-install';
 import { isTaobaoProduct } from '../src/domain';
 import type {
@@ -97,6 +98,7 @@ let updateTimer: NodeJS.Timeout | undefined;
 let serial = Promise.resolve();
 let runner: TaskRunner;
 let agent: AgentService;
+let mcpServer: LocalMcpServer;
 let shopLoginBusy = false;
 let lastLoginShopId = '';
 let collector: ShopCollector;
@@ -233,10 +235,16 @@ function handler(name: string, fn: (input: any) => any, mutation = false) {
       }
     };
     if (!mutation) return run();
-    const next = serial.then(run);
-    serial = next.then(() => {});
-    return next;
+    return enqueueSerial(run);
   });
+}
+function enqueueSerial<T>(work: () => Promise<T> | T): Promise<T> {
+  const next = serial.then(() => work());
+  serial = next.then(
+    () => {},
+    () => {},
+  );
+  return next;
 }
 /** 自动自检只在「每个版本跑一次」，记录放用户数据目录，不污染业务库。 */
 function envCheckRecordPath() {
@@ -337,7 +345,10 @@ async function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     title: apiDraftPreview ? '电商批量上架助手 · API试用版' : '电商批量上架助手',
-    backgroundColor: '#f5f6f8',
+    icon: resource('icon.png'),
+    backgroundColor: '#f5f5f6',
+    autoHideMenuBar: true,
+    fullscreenable: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -380,10 +391,10 @@ else {
       );
       store = await Store.open(app.getPath('userData'));
       // 二进制放到用户数据目录（按内容哈希分目录），App 更新不会碰正在运行的进程。
-  const bridgeRoot = await stageBridgeRuntime(resource(), app.getPath('userData')).catch(() =>
-    resource(),
-  );
-  const bridgeSetup = new BridgeSetup(bridgeRoot);
+      const bridgeRoot = await stageBridgeRuntime(resource(), app.getPath('userData')).catch(() =>
+        resource(),
+      );
+      const bridgeSetup = new BridgeSetup(bridgeRoot);
       const requireBrowser = async (platform: unknown = DEFAULT_PLATFORM) => {
         const meta = requireEnabledPlatform(platform);
         const status = await ensureBrowserReady(bridgeSetup, () => shell.openExternal(meta.portal));
@@ -737,8 +748,8 @@ else {
         true,
       );
       handler('browser:connection', () => bridgeSetup.start());
-  // 更新后旧守护进程常与新扩展版本不一致，这里一键重启（只动本机服务，不碰用户扩展）。
-  handler('browser:repair', () => bridgeSetup.repair(), true);
+      // 更新后旧守护进程常与新扩展版本不一致，这里一键重启（只动本机服务，不碰用户扩展）。
+      handler('browser:repair', () => bridgeSetup.repair(), true);
       handler('env:check', () => envReport());
       // 隔离测试：临时目录 + 零网络，只证明「离线部分没坏」。需要登录态的用例会明确标成跳过。
       handler('test:sandbox', () =>
@@ -876,6 +887,39 @@ else {
             for (const p of result.products)
               if (workspace().products.some((existing) => existing.code === p.code))
                 p.code = `DEMO-FB-${Date.now().toString().slice(-8)}`;
+          return { products: result.products, failures: result.failures };
+        } finally {
+          importing = false;
+        }
+      });
+      handler('products:import-paths', async (rawPaths: unknown) => {
+        if (importing) throw new Error('正在读取资料，请稍候');
+        const list = Array.isArray(rawPaths)
+          ? rawPaths.filter(
+              (item): item is string => typeof item === 'string' && item.trim() !== '',
+            )
+          : [];
+        if (!list.length) return null;
+        if (list.length > 200) throw new Error('一次最多拖入 200 个文件');
+        importing = true;
+        try {
+          let data: { files?: string[]; folder?: string; withImages: boolean };
+          const firstStat = fs.existsSync(list[0]) ? fs.statSync(list[0]) : null;
+          if (list.length === 1 && firstStat?.isDirectory()) {
+            data = { folder: list[0], withImages: true };
+          } else {
+            const xlsxFiles = list.filter(
+              (p) =>
+                p.toLowerCase().endsWith('.xlsx') && fs.existsSync(p) && fs.statSync(p).isFile(),
+            );
+            if (!xlsxFiles.length) throw new Error('请拖入 .xlsx 商品表格或商品资料文件夹');
+            data = { files: xlsxFiles, withImages: false };
+          }
+          const result = await measureLocal('拖拽识别及图片提取', async () => {
+            const r = await workerImport(data);
+            store.saveAssets(r.assets);
+            return r;
+          });
           return { products: result.products, failures: result.failures };
         } finally {
           importing = false;
@@ -1412,6 +1456,189 @@ else {
       handler('workspace:folder', async () => {
         await shell.openPath(app.getPath('userData'));
       });
+      const emitWorkspaceChanged = () => {
+        if (window && !window.isDestroyed()) {
+          window.webContents.send('workspace:changed', workspace());
+        }
+      };
+      mcpServer = new LocalMcpServer({
+        version: app.getVersion(),
+        templatesDir: resource('templates'),
+        loadConfig: () =>
+          store.setting<{ enabled: boolean; port: number; token: string }>('mcp')?.value,
+        saveConfig: (config) => store.saveSetting('mcp', config, ''),
+        browserConnection: () => bridgeSetup.check(),
+        isRunnerActive: () => runner.isActive,
+        listShops: () => store.all<Shop>('shops').sort((a, b) => a.name.localeCompare(b.name)),
+        listProducts: () =>
+          store
+            .all<Product>('products')
+            .sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || '')),
+        listTasks: () => store.all<Task>('tasks').sort((a, b) => b.time.localeCompare(a.time)),
+        importPaths: async (rawPaths, autoSave) => {
+          if (importing) throw new Error('正在读取资料，请稍候');
+          if (rawPaths.length > 200) throw new Error('一次最多导入 200 个文件');
+          importing = true;
+          try {
+            let data: { files?: string[]; folder?: string; withImages: boolean };
+            const firstStat = fs.existsSync(rawPaths[0]) ? fs.statSync(rawPaths[0]) : null;
+            if (rawPaths.length === 1 && firstStat?.isDirectory()) {
+              data = { folder: rawPaths[0], withImages: true };
+            } else {
+              const xlsxFiles = rawPaths.filter(
+                (p) =>
+                  p.toLowerCase().endsWith('.xlsx') && fs.existsSync(p) && fs.statSync(p).isFile(),
+              );
+              if (!xlsxFiles.length) throw new Error('未找到有效的 .xlsx 文件或文件夹');
+              data = { files: xlsxFiles, withImages: false };
+            }
+            const parsed = await workerImport(data);
+            const warnings = (parsed.failures || []).map((f) =>
+              f.file ? `${f.file}: ${f.reason}` : f.reason,
+            );
+            if (!parsed.products.length) {
+              throw new Error(warnings[0] || '未解析到可导入的商品资料');
+            }
+            if (autoSave) {
+              await enqueueSerial(() => {
+                guardAgent();
+                store.saveProducts(sanitizeProducts(store, parsed.products), parsed.assets);
+                emitWorkspaceChanged();
+              });
+            }
+            return {
+              products: parsed.products,
+              warnings,
+              saved: autoSave,
+            };
+          } finally {
+            importing = false;
+          }
+        },
+        upsertProduct: (input) =>
+          enqueueSerial(async () => {
+            guardAgent();
+            const existing = store.all<Product>('products');
+            const id = typeof input.id === 'string' ? input.id.trim() : '';
+            const code = typeof input.code === 'string' ? input.code.trim() : '';
+            if (!code) throw new Error('商品编码 code 不能为空');
+            const prev = existing.find((p) => (id && p.id === id) || p.code === code);
+            const normalizedSkus: Product['skus'] = Array.isArray(input.skus)
+              ? input.skus
+                  .filter((item): item is Record<string, unknown> =>
+                    Boolean(item && typeof item === 'object'),
+                  )
+                  .map((item) => ({
+                    spec: typeof item.spec === 'string' ? item.spec : '',
+                    group:
+                      typeof item.group === 'string' || typeof item.group === 'number'
+                        ? String(item.group)
+                        : '',
+                    single:
+                      typeof item.single === 'string' || typeof item.single === 'number'
+                        ? String(item.single)
+                        : '',
+                    stock:
+                      typeof item.stock === 'string' || typeof item.stock === 'number'
+                        ? String(item.stock)
+                        : '',
+                    ...(typeof item.code === 'string' ? { code: item.code } : {}),
+                    ...(typeof item.image === 'string' ? { image: item.image } : {}),
+                  }))
+              : prev?.skus || [];
+            const merged: Product = {
+              ...(prev || {}),
+              id: prev?.id || id || randomUUID(),
+              code,
+              title: typeof input.title === 'string' ? input.title : prev?.title || '',
+              category: typeof input.category === 'string' ? input.category : prev?.category || '',
+              brand: typeof input.brand === 'string' ? input.brand : prev?.brand || '',
+              freight: typeof input.freight === 'string' ? input.freight : prev?.freight || '',
+              shipping:
+                typeof input.shipping === 'string' ? input.shipping : prev?.shipping || '48小时',
+              reference:
+                typeof input.reference === 'string' ? input.reference : prev?.reference || '',
+              discount: typeof input.discount === 'string' ? input.discount : prev?.discount || '',
+              material: typeof input.material === 'string' ? input.material : prev?.material || '',
+              audience: typeof input.audience === 'string' ? input.audience : prev?.audience || '',
+              foldable: typeof input.foldable === 'string' ? input.foldable : prev?.foldable || '',
+              skuCode: typeof input.skuCode === 'string' ? input.skuCode : prev?.skuCode || '',
+              shortTitle:
+                typeof input.shortTitle === 'string' ? input.shortTitle : prev?.shortTitle,
+              expectedShop:
+                typeof input.expectedShop === 'string'
+                  ? input.expectedShop
+                  : prev?.expectedShop || '',
+              templateFormat:
+                input.templateFormat === 'v2' ||
+                input.templateFormat === 'taobao-v1' ||
+                input.templateFormat === 'douyin-v1'
+                  ? input.templateFormat
+                  : prev?.templateFormat || 'v2',
+              source: prev?.source || 'manual',
+              demo: prev?.demo ?? false,
+              main: prev?.main || [],
+              detail: prev?.detail || [],
+              images: prev?.images || {},
+              skus: normalizedSkus,
+            };
+            const [sanitized] = sanitizeProducts(store, [merged]);
+            store.saveProducts([sanitized]);
+            emitWorkspaceChanged();
+            return sanitized;
+          }),
+        prepareAndRunDrafts: ({ shopId, productIds }) =>
+          enqueueSerial(async () => {
+            guardAgent();
+            if (runner.isActive) throw new Error('已连接浏览器正在执行，请等待当前任务结束');
+            const shop = store.all<Shop>('shops').find((s) => s.id === shopId);
+            if (!shop) throw new Error(`未找到目标店铺：${shopId}`);
+            await requireBrowser(shop.platform);
+            guardAgent();
+            if (runner.isActive) throw new Error('已连接浏览器正在执行，请等待当前任务结束');
+            const taskIds = prepareTasks(store, { shopId, productIds });
+            runner.start(taskIds);
+            emitWorkspaceChanged();
+            const byId = new Set(taskIds);
+            const tasks = store.all<Task>('tasks').filter((t) => byId.has(t.id));
+            return { taskIds, tasks };
+          }),
+        stopTasks: () =>
+          enqueueSerial(() => {
+            runner.stop();
+            emitWorkspaceChanged();
+          }),
+      });
+      await mcpServer.init();
+      handler('mcp:status', () => mcpServer.status());
+      handler('mcp:update', (input: { enabled?: boolean; port?: number; rotateToken?: boolean }) =>
+        mcpServer.update(input || {}),
+      );
+      handler('mcp:copy-config', () => {
+        const st = mcpServer.status();
+        const snippet = JSON.stringify(
+          {
+            mcpServers: {
+              'goods-workspace': {
+                url: st.url,
+                headers: {
+                  Authorization: `Bearer ${st.token}`,
+                },
+              },
+            },
+          },
+          null,
+          2,
+        );
+        clipboard.writeText(snippet);
+        return snippet;
+      });
+      handler('mcp:copy-prompt', () => {
+        const st = mcpServer.status();
+        const text = `${LISTING_SOP_TEXT}\n\n当前本机 MCP 地址：${st.url}`;
+        clipboard.writeText(text);
+        return text;
+      });
       Menu.setApplicationMenu(
         Menu.buildFromTemplate([
           ...(process.platform === 'darwin'
@@ -1499,6 +1726,7 @@ else {
     if (process.platform !== 'darwin') app.quit();
   });
   app.on('before-quit', () => {
+    void mcpServer?.stop();
     activeCollector?.cancel();
     if (updateTimer) clearInterval(updateTimer);
     updater?.cancel();

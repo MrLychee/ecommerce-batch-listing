@@ -11,6 +11,7 @@ import {
   Search,
   ShieldCheck,
   LogIn,
+  MoreHorizontal,
   Pencil,
 } from 'lucide-react';
 import type { Asset, ImageTarget, Product, Shop, ShopInput } from './types';
@@ -479,36 +480,60 @@ export function Recognition({
       >
         <div className="recognition-layout">
           <aside className="recognition-list" aria-label="识别商品列表">
-            {products.map((item, i) => (
-              <button
-                key={item.id}
-                className={`recognition-item ${i === index ? 'active' : ''}`}
-                onClick={() => {
-                  setIndex(i);
-                  editorRef.current?.scrollTo({ top: 0 });
-                  setExported(false);
-                  setExportError('');
-                  setImageError('');
-                }}
-                disabled={busy}
-                aria-pressed={i === index}
-              >
-                <strong>{item.title || '商品标题待填写'}</strong>
-                <span>{item.code || '商品编码待填写'}</span>
-                <Status
-                  complete={
-                    !problems(item, platformFor(item)).length &&
-                    !missingSkuImages(item, platformFor(item)).length
-                  }
-                  note={
-                    !problems(item, platformFor(item)).length &&
-                    missingSkuImages(item, platformFor(item)).length
-                      ? '规格图待确认'
-                      : undefined
-                  }
-                />
-              </button>
-            ))}
+            {(() => {
+              const readyCount = products.filter(
+                (item) =>
+                  !problems(item, platformFor(item)).length &&
+                  !missingSkuImages(item, platformFor(item)).length,
+              ).length;
+              const pendingCount = products.length - readyCount;
+              return (
+                <div className="recognition-list-head">
+                  <strong>共 {products.length} 件</strong>
+                  <span>
+                    {readyCount} 通过{pendingCount ? ` · ${pendingCount} 待补` : ''}
+                  </span>
+                </div>
+              );
+            })()}
+            <div className="recognition-list-items">
+              {products.map((item, i) => {
+                const thumbUrl = item.images[item.main[0]]?.url;
+                const itemPlatform = platformFor(item);
+                const itemProblems = problems(item, itemPlatform);
+                const itemMissingSku = missingSkuImages(item, itemPlatform);
+                const itemComplete = !itemProblems.length && !itemMissingSku.length;
+                return (
+                  <button
+                    key={item.id}
+                    className={`recognition-item ${i === index ? 'active' : ''}`}
+                    onClick={() => {
+                      setIndex(i);
+                      editorRef.current?.scrollTo({ top: 0 });
+                      setExported(false);
+                      setExportError('');
+                      setImageError('');
+                    }}
+                    disabled={busy}
+                    aria-pressed={i === index}
+                  >
+                    <span className="recognition-thumb" aria-hidden="true">
+                      {thumbUrl ? <img src={thumbUrl} alt="" /> : <ImagePlus size={15} />}
+                    </span>
+                    <span className="recognition-item-body">
+                      <strong>{item.title || '商品标题待填写'}</strong>
+                      <span className="recognition-item-code">{item.code || '商品编码待填写'}</span>
+                      <Status
+                        complete={itemComplete}
+                        note={
+                          !itemProblems.length && itemMissingSku.length ? '规格图待确认' : undefined
+                        }
+                      />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </aside>
           <div className="editor-workspace">
             <nav className="editor-tabs" role="tablist" aria-label="商品资料分区">
@@ -1213,9 +1238,28 @@ export function ShopManagement({
   disabled: boolean;
 }) {
   const [search, setSearch] = useState('');
+  const [menu, setMenu] = useState<{ shop: Shop; top: number; right: number } | null>(null);
+  const [removingShop, setRemovingShop] = useState<Shop | null>(null);
+  const [removingBusy, setRemovingBusy] = useState(false);
+  const [removeError, setRemoveError] = useState('');
   const [platform, setPlatform] = useState<PlatformId>(() =>
     normalizePlatform(shops.find((shop) => shop.id === selectedId)?.platform),
   );
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [menu]);
   // 选中店铺变化时（含刚在另一平台新增店铺）跟随切换到对应平台。
   useEffect(() => {
     const shop = shops.find((s) => s.id === selectedId);
@@ -1232,7 +1276,7 @@ export function ShopManagement({
       <div className="page-heading">
         <div>
           <h1>店铺管理</h1>
-          <p>选择平台，在这里维护店铺的登录信息。</p>
+          <p>按平台维护店铺登录信息，支持一键核对后台身份与编号绑定</p>
         </div>
       </div>
       <div className="platform-workspace">
@@ -1252,58 +1296,46 @@ export function ShopManagement({
                   setSearch('');
                 }}
               >
-                <span className="platform-icon">
-                  <Store size={19} />
+                <span className={`platform-icon platform-${id}`} aria-hidden="true">
+                  {id === 'pdd' ? '拼' : id === 'taobao' ? '淘' : '抖'}
                 </span>
-                <span>
+                <span className="platform-entry-copy">
                   <strong>{item.label}</strong>
                   <small>
-                    {!item.enabled
-                      ? '暂未开放'
-                      : count
-                        ? `已保存 ${count} 家店铺`
-                        : item.draftPublishing
-                          ? '尚未保存店铺'
-                          : '适配中：仅登录与核对'}
+                    {!item.enabled ? '暂未开放' : item.draftPublishing ? '已接入' : '仅登录核对'}
                   </small>
                 </span>
+                <span className="platform-entry-count">{count}</span>
               </button>
             );
           })}
-          <p>按平台管理店铺，商品保存后再选择目标店铺。</p>
         </aside>
         <section className="account-panel" aria-label={`${meta.label}店铺`}>
           <header className="account-panel-head">
-            <h2>
-              {meta.label}店铺 <span className="count-pill">{all.length}</span>
-            </h2>
-            <div className="button-group">
-              <button
-                className="button"
-                disabled={
-                  !current ||
-                  disabled ||
-                  !meta.enabled ||
-                  (!current.credentialsSaved &&
-                    !shopCanLoginWithoutPassword(
-                      String(current.platform || ''),
-                      current.account,
-                      current.loginMode,
-                    ))
-                }
-                onClick={() => current && onLogin(current)}
-              >
-                <LogIn size={15} />
-                登录与核对
-              </button>
-              <button
-                className="button"
-                disabled={!current || disabled || !meta.enabled}
-                onClick={() => current && onEdit(current)}
-              >
-                <Pencil size={15} />
-                编辑登录信息
-              </button>
+            <div className="account-panel-title">
+              <h2>
+                {meta.label}店铺 <span className="count-pill">{all.length}</span>
+              </h2>
+            </div>
+            <div className="account-panel-controls">
+              <label className="search account-search">
+                <Search size={15} strokeWidth={1.75} />
+                <input
+                  aria-label="搜索店铺"
+                  value={search}
+                  placeholder="搜索店铺名称或账号"
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {search ? (
+                  <button
+                    className="icon-button small"
+                    aria-label="清空店铺搜索"
+                    onClick={() => setSearch('')}
+                  >
+                    <X size={14} strokeWidth={1.75} />
+                  </button>
+                ) : null}
+              </label>
               <button
                 className="button primary"
                 disabled={disabled || !meta.enabled}
@@ -1312,120 +1344,143 @@ export function ShopManagement({
                   onAdd(platform);
                 }}
               >
-                <Plus size={16} />
+                <Plus size={16} strokeWidth={1.75} />
                 添加店铺
               </button>
             </div>
           </header>
           {!meta.enabled || !meta.draftPublishing ? (
-            <div className="connection-note" role="status">
-              <AlertCircle size={16} />
+            <div className="connection-note account-inline-note" role="status">
+              <AlertCircle size={15} strokeWidth={1.75} />
               <p>
-                {!meta.enabled ? `${meta.label}暂未开放，已有资料保留。` : meta.draftPendingMessage}
+                {!meta.enabled ? `${meta.label}暂未开放，已有资料保留` : meta.draftPendingMessage}
               </p>
             </div>
           ) : null}
-          <div className="account-toolbar">
-            <span>{search ? `找到 ${visible.length} 家店铺` : `共 ${all.length} 家店铺`}</span>
-            <label className="search">
-              <Search size={16} />
-              <input
-                aria-label="搜索店铺"
-                value={search}
-                placeholder="搜索店铺名称或账号"
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {search ? (
-                <button
-                  className="icon-button small"
-                  aria-label="清空店铺搜索"
-                  onClick={() => setSearch('')}
-                >
-                  <X size={14} />
-                </button>
-              ) : null}
-            </label>
-          </div>
           {visible.length ? (
             <div className="account-table-scroll">
               <table className="account-table">
                 <thead>
                   <tr>
-                    <th className="check-cell" />
                     <th>店铺名称</th>
                     <th>登录账号</th>
-                    <th>登录信息</th>
+                    <th>登录与凭据</th>
                     <th className="align-right">操作</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((shop) => (
-                    <tr key={shop.id} className={current?.id === shop.id ? 'selected' : ''}>
-                      <td className="check-cell">
-                        <input
-                          type="radio"
-                          name="managed-shop"
-                          aria-label={`选择店铺 ${shop.name}`}
-                          checked={current?.id === shop.id}
-                          onChange={() => onSelect(shop.id)}
-                        />
-                      </td>
-                      <td>
-                        <button className="shop-name-button" onClick={() => onSelect(shop.id)}>
-                          {shop.name}
-                        </button>
-                      </td>
-                      <td>
-                        <span className="shop-account" title={maskAccount(shop.account)}>
-                          {maskAccount(shop.account)}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="saved-credential">
-                          <ShieldCheck size={13} />
-                          {shop.credentialsSaved
-                            ? '密码已保存'
-                            : shopCanLoginWithoutPassword(
-                                  String(shop.platform || ''),
-                                  shop.account,
-                                  shop.loginMode,
-                                )
-                              ? '短信登录 · 靠浏览器登录态'
-                              : '待补充密码'}
-                        </span>
-                      </td>
-                      <td className="align-right">
-                        <button
-                          className="text-button"
-                          disabled={disabled || !meta.enabled}
-                          onClick={() => {
-                            onSelect(shop.id);
-                            onEdit(shop);
-                          }}
-                        >
-                          编辑
-                        </button>
-                        <button
-                          className="text-button danger"
-                          disabled={disabled || !meta.enabled}
-                          title="只删除这条店铺记录，商品资料与执行记录不动"
-                          onClick={() => {
-                            onSelect(shop.id);
-                            onRemove(shop);
-                          }}
-                        >
-                          删除
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {visible.map((shop) => {
+                    const boundId = shop.douyinShopId || (shop.mallId ? String(shop.mallId) : '');
+                    const canLogin =
+                      meta.enabled &&
+                      (shop.credentialsSaved ||
+                        shopCanLoginWithoutPassword(
+                          String(shop.platform || ''),
+                          shop.account,
+                          shop.loginMode,
+                        ));
+                    const smsMode =
+                      !shop.credentialsSaved &&
+                      shopCanLoginWithoutPassword(
+                        String(shop.platform || ''),
+                        shop.account,
+                        shop.loginMode,
+                      );
+                    return (
+                      <tr
+                        key={shop.id}
+                        className={current?.id === shop.id ? 'selected' : ''}
+                        onClick={() => onSelect(shop.id)}
+                      >
+                        <td>
+                          <div className="shop-name-cell">
+                            <button
+                              type="button"
+                              className="shop-name-button"
+                              onClick={() => onSelect(shop.id)}
+                            >
+                              {shop.name}
+                            </button>
+                            <div className="shop-id-meta">
+                              {boundId ? (
+                                <span className="shop-bound-id" title="已绑定后台店铺编号">
+                                  ID {boundId}
+                                </span>
+                              ) : (
+                                <span className="shop-unbound-tag">待核对绑定</span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span className="shop-account" title={maskAccount(shop.account)}>
+                            {maskAccount(shop.account)}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={`saved-credential${
+                              shop.credentialsSaved || smsMode ? ' is-ready' : ' is-missing'
+                            }`}
+                          >
+                            <ShieldCheck size={13} strokeWidth={1.75} />
+                            {shop.credentialsSaved
+                              ? '密码已保存'
+                              : smsMode
+                                ? '短信登录 · 浏览器态'
+                                : '待补充密码'}
+                          </span>
+                        </td>
+                        <td className="align-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="shop-row-actions">
+                            <button
+                              type="button"
+                              className="button row-action-btn"
+                              disabled={disabled || !canLogin}
+                              onClick={() => {
+                                onSelect(shop.id);
+                                onLogin(shop);
+                              }}
+                            >
+                              <LogIn size={13} strokeWidth={1.75} />
+                              登录核对
+                            </button>
+                            <button
+                              type="button"
+                              className="button icon-row-btn"
+                              aria-label={`更多操作 ${shop.name}`}
+                              aria-haspopup="menu"
+                              aria-expanded={menu?.shop.id === shop.id}
+                              title="更多操作"
+                              disabled={disabled || !meta.enabled}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                setMenu((prev) =>
+                                  prev?.shop.id === shop.id
+                                    ? null
+                                    : {
+                                        shop,
+                                        top: rect.bottom + 6,
+                                        right: Math.max(12, window.innerWidth - rect.right),
+                                      },
+                                );
+                              }}
+                            >
+                              <MoreHorizontal size={15} strokeWidth={1.75} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           ) : (
             <div className="empty account-empty">
               <span className="empty-symbol">
-                <Store size={31} />
+                <Store size={28} strokeWidth={1.5} />
               </span>
               <h3>
                 {!meta.enabled
@@ -1436,14 +1491,18 @@ export function ShopManagement({
               </h3>
               <p>
                 {!meta.enabled
-                  ? '目前仅支持拼多多，已有店铺资料仍保存在本机。'
+                  ? '已有店铺资料仍保存在本机'
                   : all.length
-                    ? '试试其他店铺名称或登录账号。'
-                    : `填写${meta.label}店铺名称、登录账号和密码。`}
+                    ? '试试其他店铺名称或登录账号'
+                    : `填写${meta.label}店铺名称与登录信息后，即可直接核对后台身份`}
               </p>
               {!all.length && meta.enabled ? (
-                <button className="button" disabled={disabled} onClick={() => onAdd(platform)}>
-                  <Plus size={16} />
+                <button
+                  className="button primary"
+                  disabled={disabled}
+                  onClick={() => onAdd(platform)}
+                >
+                  <Plus size={16} strokeWidth={1.75} />
                   添加店铺
                 </button>
               ) : null}
@@ -1451,20 +1510,119 @@ export function ShopManagement({
           )}
           <footer className="account-panel-foot">
             <p>
-              <ShieldCheck size={15} />
-              账号密码加密保存在本机。
+              <ShieldCheck size={14} strokeWidth={1.75} />
+              账号密码加密保存在本机，执行时通过已连接 Kimi 扩展的浏览器核对登录身份
             </p>
-            <span className="quiet-note">选店执行时核对登录身份</span>
           </footer>
         </section>
       </div>
-      <div className="connection-note">
-        <AlertCircle size={16} />
-        <p>
-          执行时使用已连接 Kimi
-          扩展的浏览器。若要使用系统默认浏览器，请先在该浏览器连接扩展。账号与目标店铺不一致时，会使用这里保存的账号密码登录并核对身份。
-        </p>
-      </div>
+      {menu ? (
+        <div
+          className="platform-popover shop-more-menu"
+          role="menu"
+          aria-label="店铺更多操作"
+          style={{ top: menu.top, right: menu.right }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="platform-popover-item"
+            onClick={() => {
+              const targetShop = menu.shop;
+              setMenu(null);
+              onSelect(targetShop.id);
+              onEdit(targetShop);
+            }}
+          >
+            <Pencil size={14} strokeWidth={1.75} />
+            <span>编辑登录信息</span>
+          </button>
+          <div className="popover-divider" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            className="platform-popover-item danger"
+            onClick={() => {
+              const targetShop = menu.shop;
+              setMenu(null);
+              onSelect(targetShop.id);
+              setRemoveError('');
+              setRemovingShop(targetShop);
+            }}
+          >
+            <Trash2 size={14} strokeWidth={1.75} />
+            <span>删除店铺</span>
+          </button>
+        </div>
+      ) : null}
+      {removingShop ? (
+        <Modal
+          title="删除店铺"
+          subtitle="此操作仅移除本机店铺记录，不会影响商家后台数据"
+          onClose={() => {
+            if (!removingBusy) {
+              setRemovingShop(null);
+              setRemoveError('');
+            }
+          }}
+          busy={removingBusy}
+          footer={
+            <>
+              <span className="footer-note">商品资料与历史执行记录都会保留</span>
+              <div className="button-group">
+                <button
+                  type="button"
+                  className="button"
+                  disabled={removingBusy}
+                  onClick={() => {
+                    setRemovingShop(null);
+                    setRemoveError('');
+                  }}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="button danger-primary"
+                  disabled={removingBusy}
+                  onClick={async () => {
+                    setRemovingBusy(true);
+                    setRemoveError('');
+                    try {
+                      await onRemove(removingShop);
+                      setRemovingShop(null);
+                    } catch (err) {
+                      setRemoveError((err as Error).message || '删除失败，请重试');
+                    } finally {
+                      setRemovingBusy(false);
+                    }
+                  }}
+                >
+                  <Trash2 size={14} strokeWidth={1.75} />
+                  {removingBusy ? '正在删除…' : '确认删除'}
+                </button>
+              </div>
+            </>
+          }
+        >
+          <div className="modal-body confirm-delete-body">
+            <div className="confirm-delete-banner">
+              <span className="confirm-delete-icon" aria-hidden="true">
+                <Trash2 size={18} strokeWidth={1.75} />
+              </span>
+              <div>
+                <strong>确认删除「{removingShop.name}」？</strong>
+                <p>
+                  登录账号 <code>{maskAccount(removingShop.account)}</code>{' '}
+                  及本机加密凭据将被移除；已保存的商品资料与历史执行记录不受影响。
+                </p>
+              </div>
+            </div>
+            {removeError ? <p className="env-check-error">{removeError}</p> : null}
+          </div>
+        </Modal>
+      ) : null}
     </>
   );
 }
@@ -1789,10 +1947,28 @@ export function ShopPicker({
           {shops.length ? (
             <div className="shop-options">
               {shops.map((shop) => {
-                const shopMeta = platformMeta(shop.platform);
+                const platformId = normalizePlatform(shop.platform);
+                const shopMeta = platformMeta(platformId);
+                const platformGlyph =
+                  platformId === 'pdd' ? '拼' : platformId === 'taobao' ? '淘' : '抖';
+                const boundId = shop.douyinShopId || (shop.mallId ? String(shop.mallId) : '');
+                const statusTone = !shopMeta.enabled
+                  ? 'neutral'
+                  : shopMeta.draftPublishing
+                    ? 'ready'
+                    : 'neutral';
+                const statusText = !shopMeta.enabled
+                  ? '暂未开放'
+                  : shopMeta.draftPublishing
+                    ? shopCanLoginWithoutPassword(platformId, shop.account, shop.loginMode)
+                      ? '短信登录可用'
+                      : '可立即执行'
+                    : '仅登录与核对';
                 return (
                   <label
-                    className={`shop-option ${chosen === shop.id ? 'selected' : ''}`}
+                    className={`shop-option ${chosen === shop.id ? 'selected' : ''} ${
+                      !shopMeta.enabled || !shopMeta.draftPublishing ? 'disabled' : ''
+                    }`}
                     key={shop.id}
                   >
                     <input
@@ -1803,19 +1979,25 @@ export function ShopPicker({
                       disabled={busy || !shopMeta.enabled || !shopMeta.draftPublishing}
                       onChange={() => setChosen(shop.id)}
                     />
-                    <div>
-                      <strong>
-                        {shop.name} <span className="status neutral">{shopMeta.label}</span>
-                      </strong>
-                      <span>{maskAccount(shop.account)}</span>
-                    </div>
-                    <span className="status neutral">
-                      {!shopMeta.enabled
-                        ? '暂未开放'
-                        : shopMeta.draftPublishing
-                          ? '密码已保存'
-                          : '仅登录与核对'}
+                    <span className={`platform-icon platform-${platformId}`} aria-hidden="true">
+                      {platformGlyph}
                     </span>
+                    <div className="shop-option-body">
+                      <strong>
+                        <span className="shop-option-name">{shop.name}</span>
+                        <span className="shop-option-platform">{shopMeta.label}</span>
+                      </strong>
+                      <span className="shop-option-meta">
+                        <span>{maskAccount(shop.account)}</span>
+                        <span className="shop-option-sep" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className={boundId ? 'shop-option-bound' : 'shop-option-unbound'}>
+                          {boundId ? `ID ${boundId}` : '待核对绑定'}
+                        </span>
+                      </span>
+                    </div>
+                    <span className={`status ${statusTone}`}>{statusText}</span>
                   </label>
                 );
               })}

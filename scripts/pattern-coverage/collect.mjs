@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+/**
+ * 抖店在售清单 + 花纹字段采集（桥接模式）
+ *
+ * 前提：商品运营台正在运行（或 kimi-webbridge 守护进程在 127.0.0.1:10086 且浏览器已装扩展并登录抖店后台）。
+ * 用法：
+ *   node collect.mjs                 # 采集在售 -> out/products.json / out/products.csv
+ *   node collect.mjs --tab draft     # 采草稿箱（tab=draft）
+ *   node collect.mjs --session mine  # 指定桥接 session 名（复用同一标签页）
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const BRIDGE = process.env.DY_BRIDGE || 'http://127.0.0.1:10086';
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const OUT = path.join(HERE, 'out');
+
+function arg(name, fallback) {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+}
+
+const tab = arg('tab', 'onSale');
+const session = arg('session', 'pattern-coverage');
+const pageSize = Number(arg('pageSize', '50'));
+
+async function bridge(action, args = {}) {
+  const res = await fetch(`${BRIDGE}/command`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action, args, session }),
+  });
+  const json = await res.json();
+  if (!json.ok) throw new Error(`${action} 失败：${JSON.stringify(json.error)}`);
+  return json.data;
+}
+
+async function evalInPage(code) {
+  try {
+    const data = await bridge('evaluate', { code });
+    return data?.value ?? data;
+  } catch (e) {
+    // 新 session 还没绑标签页：先开一个抖店页面再重试一次。
+    if (/has no tab/i.test(String(e.message))) {
+      await bridge('navigate', { url: 'https://fxg.jinritemai.com/ffa/mshop/goods/list', newTab: true });
+      await new Promise((r) => setTimeout(r, 3200));
+      const data = await bridge('evaluate', { code });
+      return data?.value ?? data;
+    }
+    throw e;
+  }
+}
+
+const COLLECT = String.raw`
+(async () => {
+  const pageSize = __PAGE_SIZE__;
+  const tab = __TAB__;
+  const products = [];
+  let total = null;
+  for (let page = 0; page < 40; page++) {
+    const r = await fetch('/product/tproduct/list?page=' + page + '&pageSize=' + pageSize + '&tab=' + tab + '&appid=1', { headers: { accept: 'application/json' } });
+    if (!r.ok) throw new Error('列表 HTTP ' + r.status);
+    const j = await r.json();
+    const rows = Array.isArray(j.data) ? j.data : [];
+    total = j.total ?? total;
+    for (const row of rows) products.push({
+      productId: String(row.product_id),
+      name: row.name,
+      status: row.status,
+      priceCent: row.discount_price ?? null,
+      marketPriceCent: row.market_price ?? null,
+      stock: row.stock_num ?? null,
+      brandId: row.brand_id ?? null,
+      listCategory: { first: row.first_cid ?? null, second: row.second_cid ?? null, third: row.third_cid ?? null },
+    });
+    if (rows.length < pageSize) break;
+  }
+
+  for (const p of products) {
+    try {
+      const rr = await fetch('/product/tproduct/getSchema?product_id=' + p.productId + '&appid=1', { headers: { accept: 'application/json' } });
+      const jj = await rr.json();
+      const model = jj?.data?.model || {};
+      const items = model.category_properties?.items || [];
+      const attrs = {};
+      for (const it of items) {
+        const label = String(it.label || '');
+        if (!label) continue;
+        const v = it.value;
+        if (v !== null && v !== undefined && String(v) !== '') attrs[label] = String(v);
+      }
+      p.leafId = model.goods_category?.value?.category_leaf_id ?? null;
+      p.categoryPath = model.goods_category?.value || null;
+      p.title = model.title?.value ?? p.name;
+      p.attributes = attrs;
+      p.patternAttr = attrs['花纹'] ?? attrs['花纹型号'] ?? null;
+      p.specs = (model.spec_detail?.value || []).map((s) => ({
+        name: s.name,
+        values: (s.spec_values || []).map((v) => v.name),
+      }));
+      const skus = model.sku_detail?.value || [];
+      p.skuCount = Array.isArray(skus) ? skus.length : 0;
+    } catch (e) {
+      p.error = String(e).slice(0, 200);
+    }
+  }
+
+  return { collectedAt: new Date().toISOString(), tab, totalFromApi: total, count: products.length, products };
+})()
+`;
+
+(async () => {
+  const code = COLLECT.replace('__PAGE_SIZE__', String(pageSize)).replace('__TAB__', JSON.stringify(tab));
+  const result = await evalInPage(code);
+  if (!result || !Array.isArray(result.products)) throw new Error('页面返回结构异常');
+  fs.mkdirSync(OUT, { recursive: true });
+  const jsonPath = path.join(OUT, `products-${tab}.json`);
+  fs.writeFileSync(jsonPath, JSON.stringify(result, null, 2), 'utf8');
+
+  const header = ['productId', 'title', 'leafId', 'priceCent', 'stock', 'skuCount', 'patternAttr', 'specPreview'];
+  const lines = [header.join(',')];
+  for (const p of result.products) {
+    const specPreview = (p.specs || []).flatMap((s) => s.values).slice(0, 3).join(' / ');
+    lines.push(
+      [p.productId, csv(p.title || p.name), p.leafId ?? '', p.priceCent ?? '', p.stock ?? '', p.skuCount ?? '', csv(p.patternAttr || ''), csv(specPreview)].join(','),
+    );
+  }
+  const csvPath = path.join(OUT, `products-${tab}.csv`);
+  fs.writeFileSync(csvPath, '\ufeff' + lines.join('\r\n'), 'utf8');
+
+  console.log(`采集完成：${result.count} 条（接口 total=${result.totalFromApi}），tab=${tab}`);
+  console.log(`  ${jsonPath}`);
+  console.log(`  ${csvPath}`);
+  if (result.count !== result.totalFromApi) console.warn('  注意：条数与接口 total 不一致，可能还有分页或部分商品读取失败');
+})().catch((e) => {
+  console.error('采集失败：', e.message);
+  process.exit(1);
+});
+
+function csv(v) {
+  const s = String(v ?? '');
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}

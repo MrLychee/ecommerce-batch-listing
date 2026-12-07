@@ -36,20 +36,73 @@ async function bridge(action, args = {}) {
   return json.data;
 }
 
-async function evalInPage(code) {
+/**
+ * 复用已经登录的抖店页面：
+ *   1) 当前 session 已经绑着标签页 → 直接用；
+ *   2) 没绑 → find_tab 找浏览器里已经打开的 fxg.jinritemai.com 标签页并借过来（不新开、不重新登录）；
+ *   3) 一个都没有 → 才新开一个（这时浏览器必须已经登录抖店，否则采集会拿到空数据）。
+ */
+async function probeTab() {
   try {
-    const data = await bridge('evaluate', { code });
-    return data?.value ?? data;
+    await bridge('evaluate', { code: '1' });
+    return true;
   } catch (e) {
-    // 新 session 还没绑标签页：先开一个抖店页面再重试一次。
-    if (/has no tab/i.test(String(e.message))) {
-      await bridge('navigate', { url: 'https://fxg.jinritemai.com/ffa/mshop/goods/list', newTab: true });
-      await new Promise((r) => setTimeout(r, 3200));
-      const data = await bridge('evaluate', { code });
-      return data?.value ?? data;
-    }
+    const msg = String(e.message);
+    if (/has no tab|tab was closed|Detached|not attached/i.test(msg)) return false;
     throw e;
   }
+}
+
+async function ensureTab() {
+  if (await probeTab()) return { reused: true, opened: false };
+
+  // 借浏览器里已经打开、已经登录着的那一页（不新开、不重新登录）。
+  const found = await bridge('find_tab', { url: 'fxg.jinritemai.com' }).catch(() => null);
+  if (found && found.tabId) {
+    for (let i = 0; i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 600));
+      if (await probeTab()) return { reused: true, opened: false, tabId: found.tabId };
+    }
+  }
+
+  await bridge('navigate', { url: 'https://fxg.jinritemai.com/ffa/mshop/goods/list', newTab: true });
+  await new Promise((r) => setTimeout(r, 3200));
+  for (let i = 0; i < 5; i++) {
+    if (await probeTab()) return { reused: false, opened: true };
+    await new Promise((r) => setTimeout(r, 800));
+  }
+  throw new Error('标签页一直不可用（可能浏览器被关闭或扩展断开）');
+}
+
+/**
+ * 借来的标签页偶尔会「Detached while handling command」（页面正在加载/被切走）。
+ * 这里做三次退避重试，最后一次直接新开标签页兜底。
+ */
+async function runWithTabRecovery(code) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await evalInPage(code);
+    } catch (e) {
+      lastError = e;
+      const msg = String(e.message);
+      if (!/Detached|has no tab|not attached|tab was closed/i.test(msg)) throw e;
+      console.warn(`第 ${attempt} 次执行被打断，重试中…（${msg.slice(0, 80)}）`);
+      await new Promise((r) => setTimeout(r, 1200 * attempt));
+      if (attempt === 3) {
+        await bridge('navigate', { url: 'https://fxg.jinritemai.com/ffa/mshop/goods/list', newTab: true });
+        await new Promise((r) => setTimeout(r, 3600));
+      } else {
+        await ensureTab().catch(() => undefined);
+      }
+    }
+  }
+  throw lastError;
+}
+
+async function evalInPage(code) {
+  const data = await bridge('evaluate', { code });
+  return data?.value ?? data;
 }
 
 const COLLECT = String.raw`
@@ -111,8 +164,12 @@ const COLLECT = String.raw`
 `;
 
 (async () => {
+  const tabInfo = await ensureTab();
+  if (tabInfo.reused) console.log('已复用浏览器里登录着的抖店页面（不新开、不重新登录）');
+  else console.log('浏览器里没有抖店页面，已新开一个（用的是浏览器现有登录态）');
+
   const code = COLLECT.replace('__PAGE_SIZE__', String(pageSize)).replace('__TAB__', JSON.stringify(tab));
-  const result = await evalInPage(code);
+  const result = await runWithTabRecovery(code);
   if (!result || !Array.isArray(result.products)) throw new Error('页面返回结构异常');
   fs.mkdirSync(OUT, { recursive: true });
   const jsonPath = path.join(OUT, `products-${tab}.json`);
@@ -133,6 +190,11 @@ const COLLECT = String.raw`
   console.log(`  ${jsonPath}`);
   console.log(`  ${csvPath}`);
   if (result.count !== result.totalFromApi) console.warn('  注意：条数与接口 total 不一致，可能还有分页或部分商品读取失败');
+
+  if (tabInfo.opened && !process.argv.includes('--keep')) {
+    await bridge('close_tab', {}).catch(() => undefined);
+    console.log('已关掉本次新开的标签页（想保留加 --keep）');
+  }
 })().catch((e) => {
   console.error('采集失败：', e.message);
   process.exit(1);

@@ -25,7 +25,7 @@ jobs:
           node-version: 24.19.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm dist:mac
+      - run: pnpm build && pnpm exec electron-builder --mac dmg --publish never
       - name: Upload DMG and update SHA256SUMS
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

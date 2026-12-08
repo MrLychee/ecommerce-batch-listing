@@ -714,6 +714,30 @@ export class ShopCollector {
     if (buttons.length !== 1) throw Error('下一页按钮未能唯一定位，已保留读取结果');
     await this.bridge.call('click', { selector: buttons[0].ref });
   }
+  private async findEditorTab(goodsId: string): Promise<boolean> {
+    const matches = (value: string) =>
+      URL.canParse(value) && matchesEditor(new URL(value), goodsId);
+    const candidates: Array<{ url: string; active?: boolean }> = [
+      { url: `goods_id=${goodsId}`, active: true },
+      { url: `goods_id=${goodsId}` },
+      { url: ORIGIN, active: true },
+    ];
+    for (const args of candidates) {
+      try {
+        const tab = await this.bridge.call<{ url: string }>('find_tab', args);
+        if (tab?.url && matches(tab.url)) return true;
+      } catch (error) {
+        if (
+          /^find_tab(?:\(active:true\))?: no (?:foreground )?tab matching/i.test(
+            (error as Error).message,
+          )
+        )
+          continue;
+        throw error;
+      }
+    }
+    return false;
+  }
   private async openGoods(g: ShopGoods) {
     this.guard();
     const currentUrl = new URL(await this.bridge.eval<string>('location.href'));
@@ -750,27 +774,17 @@ export class ShopCollector {
         );
         if (edit.length !== 1) throw Error('该商品的编辑入口未能唯一定位');
         await this.bridge.call('click', { selector: edit[0].ref });
-        // PDD opens the real editor in a new foreground tab. Borrow it only
-        // after checking its origin and this exact goods ID.
+        // PDD opens the real editor in a new tab (which may not be focused when
+        // the desktop app is in the foreground). Search by exact goods_id first,
+        // then fall back to active PDD tab, and always verify origin + goods_id.
         await this.bridge.wait(
           async () => {
             this.guard();
-            const matches = (value: string) =>
-              URL.canParse(value) && matchesEditor(new URL(value), g.goodsId);
-            if (matches(await this.bridge.eval<string>('location.href'))) return true;
-            try {
-              const tab = await this.bridge.call<{ url: string }>('find_tab', {
-                url: ORIGIN,
-                active: true,
-              });
-              return matches(tab.url);
-            } catch (error) {
-              if (/^find_tab.*no (?:foreground )?tab matching/.test((error as Error).message))
-                return false;
-              throw error;
-            }
+            const href = await this.bridge.eval<string>('location.href');
+            if (URL.canParse(href) && matchesEditor(new URL(href), g.goodsId)) return true;
+            return this.findEditorTab(g.goodsId);
           },
-          15000,
+          25000,
           '商品编辑页在新标签页打开，但未能核对商品编号，请在后台打开所选商品后重试',
         );
         return;
@@ -980,6 +994,28 @@ export class ShopCollector {
   private async readWorkbook(g: ShopGoods, temporary: string) {
     const { product, warnings } = await this.readGoods(g, temporary);
     return { bytes: await exportProductWorkbook(product, this.template, temporary), warnings };
+  }
+  /** 供 MCP 隔离通道读取单件拼多多在售商品完整详情（含 SKU、类目、品牌、图片与告警），不影响桌面采集页状态。 */
+  async readDetail(
+    shop: Shop,
+    goodsId: string,
+    temporary: string,
+  ): Promise<{ product: Product; warnings: string[] }> {
+    this.begin();
+    this.shop = { ...shop };
+    try {
+      await fs.mkdir(temporary, { recursive: true, mode: 0o700 });
+      await this.login(shop);
+      const found: ShopGoods = this.state.goods.find((item) => item.goodsId === goodsId) || {
+        goodsId,
+        title: '',
+        thumbnail: '',
+        price: '',
+      };
+      return await this.readGoods(found, temporary);
+    } finally {
+      this.controller = undefined;
+    }
   }
   async saveToLibrary(
     ids: string[],

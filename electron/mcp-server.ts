@@ -4,6 +4,7 @@ import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type {
   BrowserConnectionStatus,
+  CollectionState,
   McpConfig,
   McpStatus,
   Product,
@@ -42,6 +43,16 @@ export interface McpRuntime {
     shopId: string;
     productIds: string[];
   }) => Promise<{ taskIds: string[]; tasks: Task[] }>;
+  readShopListings: (input: { shopId: string; refresh: boolean }) => Promise<CollectionState>;
+  readShopListingDetail: (input: {
+    shopId: string;
+    goodsId: string;
+    saveToLibrary: boolean;
+  }) => Promise<{ product: Product; warnings: string[]; savedToLibrary: boolean }>;
+  importShopListingsToLibrary: (input: {
+    shopId: string;
+    goodsIds: string[];
+  }) => Promise<CollectionState>;
   stopTasks: () => Promise<void>;
 }
 
@@ -142,6 +153,7 @@ export const LISTING_SOP_TEXT = [
   '2. 发现并分析上架模板：调用 list_templates 获取本机内置的各平台空白模板与示例 Excel 绝对路径；调用 get_template_spec(platform) 获取该平台的必填字段、SKU 规格结构、图片要求和 JSON 示例。你可以直接读取模板/示例 .xlsx 文件分析列结构，也可直接构造 JSON。',
   '3. 收集与整理商品资料：',
   '   - 若用户提供了原始报价单、文案、网页/文档或图片文件夹：请先提炼标题、类目、品牌、运费模板、发货时效、各 SKU 规格/团购价/单买价/库存，并核对主图与详情图。',
+  '   - 若要参考或搬运某家店铺已上架的在售商品：先调用 read_shop_listings(shopId) 读取在售摘要列表（MCP 使用独立隔离通道，不影响桌面「店铺商品采集」页面）；若需要某件商品的完整 SKU、类目、品牌、属性与图片，请调用 read_shop_listing_detail(shopId, goodsId, saveToLibrary?) 读取完整详情（支持拼多多/淘宝天猫/抖店），并可选一键存入本机资料库。',
   '   - 两种入库方式任选其一：',
   '     (a) 生成符合模板列的 .xlsx（或整理成「Excel + 图片」文件夹）后调用 import_paths(paths, autoSave=true) 批量导入；',
   '     (b) 直接调用 upsert_product(code, title, category, brand, skus, templateFormat, ...) 写入或逐字段补全。',
@@ -400,6 +412,66 @@ const TOOL_DEFINITIONS = [
           description: '可选，返回最近多少条记录，默认 20',
         },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'read_shop_listings',
+    description:
+      '读取指定店铺当前后台的上架/在售商品信息（标题、商品 ID、价格、缩略图、状态）及本机对该店铺的草稿执行记录；支持拼多多、抖店、淘宝。可用于分析竞品/老店上架结构、核对是否已上架或挑选商品入库改款。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shopId: { type: 'string', description: '目标店铺 ID（从 list_shops 获取）' },
+        query: { type: 'string', description: '可选，按商品标题或商品 ID 模糊筛选' },
+        limit: {
+          type: 'number',
+          description: '可选，最多返回多少件在售商品，默认 50，最大 200',
+        },
+        refresh: {
+          type: 'boolean',
+          description:
+            '是否强制重新从已连接浏览器拉取最新在售列表，默认 true（传 false 可复用刚读取的缓存）',
+        },
+      },
+      required: ['shopId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'read_shop_listing_detail',
+    description:
+      '通过独立隔离的 MCP 通道读取指定店铺单件在售商品的完整详情（完整标题、类目、品牌、全部 SKU 价格与库存、类目属性、主图/详情图数量及缺失项 warnings），支持拼多多、淘宝天猫、抖店；不影响软件桌面采集页。传 saveToLibrary=true 可直接存入本机商品资料库。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shopId: { type: 'string', description: '目标店铺 ID（从 list_shops 获取）' },
+        goodsId: { type: 'string', description: '在售商品 ID（从 read_shop_listings 获取）' },
+        saveToLibrary: {
+          type: 'boolean',
+          description: '是否同时将完整商品资料与图片存入本机商品资料库，默认 false',
+        },
+      },
+      required: ['shopId', 'goodsId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'import_shop_listings_to_library',
+    description:
+      '将指定店铺在售列表中的部分商品（需先调用 read_shop_listings 读取列表）完整拉取并存入本机商品资料库（含标题、SKU、主图、详情图），方便后续修改或跨店存草稿。目前支持拼多多店铺。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shopId: { type: 'string', description: '来源店铺 ID' },
+        goodsIds: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          description: '要拉入资料库的商品 goodsId 列表（一次最多 50 件）',
+        },
+      },
+      required: ['shopId', 'goodsIds'],
       additionalProperties: false,
     },
   },
@@ -981,6 +1053,119 @@ export class LocalMcpServer {
         return {
           runnerActive: this.runtime.isRunnerActive(),
           tasks: tasks.map(summarizeTask),
+        };
+      }
+
+      case 'read_shop_listings': {
+        const shopId = typeof args.shopId === 'string' ? args.shopId.trim() : '';
+        if (!shopId) throw new Error('请提供目标 shopId');
+        const shop = this.runtime.listShops().find((s) => s.id === shopId);
+        if (!shop) throw new Error(`未找到目标店铺：${shopId}`);
+        const refresh = args.refresh !== false;
+        const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
+        const limit =
+          typeof args.limit === 'number' && args.limit > 0
+            ? Math.min(200, Math.floor(args.limit))
+            : 50;
+        const state = await this.runtime.readShopListings({ shopId, refresh });
+        const allGoods = Array.isArray(state.goods) ? state.goods : [];
+        const filtered = query
+          ? allGoods.filter(
+              (g) =>
+                String(g.title || '')
+                  .toLowerCase()
+                  .includes(query) ||
+                String(g.goodsId || '')
+                  .toLowerCase()
+                  .includes(query),
+            )
+          : allGoods;
+        const localDraftHistory = this.runtime
+          .listTasks()
+          .filter((t) => t.shopId === shopId)
+          .slice(0, 20)
+          .map(summarizeTask);
+        return {
+          shop: summarizeShop(shop),
+          status: state.status,
+          message: state.message || '',
+          completeList: state.completeList,
+          totalOnline: allGoods.length,
+          matchedCount: filtered.length,
+          returnedCount: Math.min(filtered.length, limit),
+          goods: filtered.slice(0, limit).map((g) => ({
+            goodsId: g.goodsId,
+            title: g.title,
+            price: g.price || '',
+            thumbnail: g.thumbnail || '',
+            status: g.status || 'listed',
+            message: g.message || '',
+          })),
+          localDraftHistory,
+          hint: '列表接口仅包含基础摘要（标题/价格/商品ID）；如需某件商品的完整 SKU、类目、品牌、类目属性与图片，请调用 read_shop_listing_detail(shopId, goodsId)。',
+        };
+      }
+
+      case 'read_shop_listing_detail': {
+        const shopId = typeof args.shopId === 'string' ? args.shopId.trim() : '';
+        const goodsId = typeof args.goodsId === 'string' ? args.goodsId.trim() : '';
+        if (!shopId) throw new Error('请提供目标 shopId');
+        if (!goodsId) throw new Error('请提供目标 goodsId');
+        const saveToLibrary = args.saveToLibrary === true;
+        const { product, warnings, savedToLibrary } = await this.runtime.readShopListingDetail({
+          shopId,
+          goodsId,
+          saveToLibrary,
+        });
+        return {
+          savedToLibrary,
+          warnings,
+          summary: summarizeProduct(product),
+          product: {
+            id: product.id,
+            code: product.code,
+            outerId: product.outerId || '',
+            title: product.title,
+            shortTitle: product.shortTitle || '',
+            category: product.category,
+            brand: product.brand,
+            freight: product.freight,
+            shipping: product.shipping,
+            reference: product.reference,
+            templateFormat: product.templateFormat || '',
+            attributes: product.attributes || [],
+            skus: product.skus || [],
+            mainImages: product.main || [],
+            detailImages: product.detail || [],
+            taobao: product.taobao || null,
+          },
+        };
+      }
+
+      case 'import_shop_listings_to_library': {
+        const shopId = typeof args.shopId === 'string' ? args.shopId.trim() : '';
+        const goodsIds = Array.isArray(args.goodsIds)
+          ? args.goodsIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '')
+          : [];
+        if (!shopId) throw new Error('请提供来源 shopId');
+        if (!goodsIds.length || goodsIds.length > 50) {
+          throw new Error('请提供 1 至 50 个有效的 goodsIds');
+        }
+        const state = await this.runtime.importShopListingsToLibrary({ shopId, goodsIds });
+        const idSet = new Set(goodsIds);
+        const importedProducts = this.runtime
+          .listProducts()
+          .filter(
+            (p) => p.collectionSource?.shopId === shopId && idSet.has(p.collectionSource.goodsId),
+          )
+          .map(summarizeProduct);
+        return {
+          status: state.status,
+          message: state.message || '',
+          completed: state.completed,
+          total: state.total,
+          importedCount: importedProducts.length,
+          products: importedProducts,
         };
       }
 

@@ -403,3 +403,43 @@ test('规格计划：多条 SKU 但没写区分方式，也要报错而不是静
   assert.equal(plan.kind, 'unsupported');
   assert.match(plan.reason, /没有填写「区分方式」/);
 });
+
+test('轮胎类目：自动从规格/标题拆解天猫轮胎属性并保留手工填写优先', () => {
+  const { parseTaobaoTireSpec } = require('../dist-electron/electron/platforms/taobao-publish.js');
+  assert.deepEqual(parseTaobaoTireSpec('邓禄普 205/55R16 91V 静音胎'), {
+    spec: '205/55R16',
+    width: '205',
+    aspectRatio: '55',
+    rim: '16',
+    loadIndex: '91',
+    speedRating: 'V',
+  });
+  assert.equal(parseTaobaoTireSpec('普通家用泡脚桶'), null);
+
+  const plan = taobaoAttributePlan({
+    material: '',
+    audience: '',
+    foldable: '',
+    category: '乘用车轮胎',
+    title: '邓禄普轮胎 215/60ZR17 96H 静音耐磨',
+    attributes: [{ name: '速度级别', value: 'W', required: false }],
+  });
+  const byName = Object.fromEntries(plan.map((item) => [item.name, item]));
+  assert.equal(byName['轮胎规格'].value, '215/60R17');
+  assert.equal(byName['胎面宽度'].value, '215mm');
+  assert.deepEqual(byName['胎面宽度'].aliases, ['215']);
+  assert.equal(byName['扁平比'].value, '60%');
+  assert.equal(byName['轮辋直径'].value, '17英寸');
+  assert.equal(byName['负荷指数'].value, '96');
+  // 手工填写的速度级别 W 优先，不被自动解析的 H 覆盖
+  assert.equal(byName['速度级别'].value, 'W');
+});
+
+test('轮胎类目：乘用车轮胎能自动匹配天猫汽车轮胎并避开自行车外胎', () => {
+  const candidates = [
+    '运动户外 >> 自行车配件 >> 自行车外胎',
+    '汽车/用品/配件/改装 >> 轮胎 >> 汽车轮胎',
+  ];
+  assert.equal(matchTaobaoCategoryPath(candidates, '乘用车轮胎'), 1);
+  assert.equal(matchTaobaoCategoryPath(['运动户外 >> 自行车外胎'], '乘用车轮胎'), -1);
+});

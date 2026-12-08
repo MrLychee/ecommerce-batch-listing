@@ -9,55 +9,75 @@ import { TAOBAO_LOGIN_URL, TAOBAO_WORKBENCH, TaobaoLogin } from './taobao-login'
 import type { CollectionState, Product, Shop, ShopGoods } from '../../src/types';
 
 /**
- * 淘宝店铺商品采集与导出。
+ * 淘宝 / 千牛店铺商品采集与导出（方案 B：CDP 网络抓包优先 + 增强 DOM 兜底）。
  *
- * 与拼多多侧 `ShopCollector` 保持同一套语义：
- *   · `list()`  读「商品管理 › 出售中」整页列表，逐页读完并与后台「共 N 件商品」核对；
- *   · `export()` 对勾选的每个商品打开编辑页抽资料 → 图片下载落盘 →
- *     `exportProductWorkbook(淘宝模板)` 生成一份含图 Excel；
- *     多件时打包 zip 并附 `导出结果.txt`。
- *
- * 与拼多多的两处平台差异（都在内部消化，外部行为一致）：
- *   1. alicdn 图片无论 Accept 都返回 WEBP，而 Excel 只认 png/jpg —— 这里借页面里的
- *      canvas 把 WEBP 转成 JPEG（Electron 侧没有转码库，也不想加原生依赖）；
- *   2. 淘宝列表页支持 `?current=N` 翻页，比点「下一页」稳，但同样按总数校验完整性。
+ * - 登录入口走千牛官网（loginmyseller.taobao.com），同时信任淘宝 C 店与天猫编辑域；
+ * - 列表采集：先开 CDP network 捕获千牛前端自己发出的商品列表 XHR/JSONP 响应，
+ *   再与增强版 DOM 行解析融合（兼容新版 div[role=row] / 中英文冒号 / 真实编辑链接），
+ *   优先点 SPA「下一页」翻页并校验跨页变化；
+ * - 详情采集：打开编辑页前开启 CDP network 抓包，优先从接口 JSON 提取标题/类目/品牌/SKU/图片，
+ *   并与 DOM 表单读取互补融合；一口价单规格自动兜底生成默认 SKU。
  */
 const LIST_URL = 'https://myseller.taobao.com/home.htm/SellManage/on_sale';
 const ITEM_URL = 'https://sell.publish.tmall.com/tmall/itemEdit.htm?itemId=';
 const TRUSTED_ORIGINS = [
   TAOBAO_LOGIN_URL,
   'https://loginmyseller.taobao.com',
+  'https://havanalogin.taobao.com',
+  'https://login.taobao.com',
+  'https://qianniu.taobao.com',
   'https://sell.publish.tmall.com',
+  'https://item.publish.taobao.com',
+  'https://upload.taobao.com',
 ];
 const PAGE_SIZE = 20;
 
-/** 页面侧可见性判定，所有脚本共用。 */
 const SHOWN = `const shown=(e)=>{if(!e)return false;const b=e.getBoundingClientRect();return b.width>0&&b.height>0&&getComputedStyle(e).visibility!=='hidden';};`;
 const script = (body: string) => `(() => {${SHOWN}${body}})()`;
 
-/** 读当前列表页的表格行与总数。 */
+/** 增强版列表页 DOM 兜底脚本：兼容 tr / div[role=row] / Fusion 表格与中英文 ID 格式。 */
 export const READ_LIST = script(
-  `const t=(e)=>(e.innerText||'').replace(/\\s+/g,' ').trim();` +
-    `const rows=[...document.querySelectorAll('tr')].filter(r=>shown(r)).map(r=>{const text=t(r);` +
-    `const m=text.match(/ID:(\\d+)/);if(!m)return null;` +
-    `const tds=[...r.querySelectorAll('td')].map(td=>t(td)).filter(Boolean);` +
-    `const img=r.querySelector('img');` +
-    `return {goodsId:m[1],title:text.split(' ID:')[0].trim(),cells:tds,thumbnail:img?img.src:''};}).filter(Boolean);` +
-    `const total=(t(document.body).match(/共(\\d+)件商品/)||[])[1]||null;` +
-    `const page=(t(document.body).match(/\\b(\\d+)\\s*\\/\\s*(\\d+)\\b/)||[]);` +
-    `return {rows,total:total?Number(total):null,pages:page[2]?Number(page[2]):null,ready:rows.length>0||/共0件商品/.test(t(document.body))};`,
+  `const t=(e)=>(e?.innerText||'').replace(/\\s+/g,' ').trim();` +
+    `const rawRows=[...document.querySelectorAll('tr,[role="row"],.next-table-row,[data-row-key]')].filter(r=>shown(r)&&!r.closest('thead'));` +
+    `const seen=new Set();const rows=[];` +
+    `for(const r of rawRows){` +
+    `const text=t(r);if(!text)continue;` +
+    `const editLink=[...r.querySelectorAll('a[href]')].find(a=>/itemId=\\d+|goods_id=\\d+|编辑/i.test(a.href+' '+t(a)));` +
+    `const linkId=editLink?.href?.match(/[?&](?:itemId|id)=(\\d{6,})/i)?.[1]||'';` +
+    `const textId=text.match(/(?:商品|宝贝)?\\s*ID\\s*[:：]\\s*(\\d{6,})/i)?.[1]||'';` +
+    `const goodsId=textId||linkId;if(!goodsId||seen.has(goodsId))continue;seen.add(goodsId);` +
+    `const cells=[...r.querySelectorAll('td,[role="gridcell"],[role="cell"]')].map(td=>t(td)).filter(Boolean);` +
+    `const imgs=[...r.querySelectorAll('img')].map(i=>({el:i,src:i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-ks-lazyload')||'',b:i.getBoundingClientRect()})).filter(x=>x.src&&!/\\.svg(?:\\?|$)|^data:/i.test(x.src));` +
+    `const mainImg=imgs.find(x=>x.b.width>=28||x.b.height>=28)||imgs[0];` +
+    `const bgEl=!mainImg?[...r.querySelectorAll('[style*="background-image"]')].find(el=>/url\\(/i.test(el.getAttribute('style')||'')):null;` +
+    `const bgSrc=bgEl?(bgEl.getAttribute('style')||'').match(/url\\(["']?([^"')]+)["']?\\)/i)?.[1]||'':'';` +
+    `const titleEl=r.querySelector('[class*="title"],[class*="Title"],a[title]');` +
+    `const rawTitle=titleEl?(titleEl.getAttribute('title')||t(titleEl)):text.split(/(?:商品|宝贝)?\\s*ID\\s*[:：]/i)[0];` +
+    `const priceCell=cells.find(c=>/^[¥￥]?\\s*\\d+(?:\\.\\d+)?/.test(c))||cells[1]||'';` +
+    `rows.push({goodsId,title:(rawTitle||'').trim(),cells,price:priceCell,thumbnail:mainImg?mainImg.src:bgSrc,editUrl:editLink?.href||''});` +
+    `}` +
+    `const bodyText=t(document.body);` +
+    `const totalMatch=bodyText.match(/共\\s*(\\d+)\\s*(?:件商品|件|条)/)||bodyText.match(/出售中\\s*[（(]\\s*(\\d+)\\s*[）)]/);` +
+    `const pageMatch=bodyText.match(/\\b(\\d+)\\s*\\/\\s*(\\d+)\\b/);` +
+    `const hasNext=!![...document.querySelectorAll('button,a')].find(el=>shown(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&(/^(?:下一页|下页|next)$/i.test(t(el))||el.classList.contains('next-next')));` +
+    `const empty=/共\\s*0\\s*(?:件商品|件|条)|暂无(?:出售中)?商品|没有找到符合条件的商品/.test(bodyText);` +
+    `return {rows,total:totalMatch?Number(totalMatch[1]):null,pages:pageMatch?Number(pageMatch[2]):null,hasNext,ready:rows.length>0||empty};`,
 );
 
-/** 抽取编辑页的商品资料（与 scripts/pull-item.mjs 同一套口径）。 */
+/** 尝试点击千牛列表页的「下一页」按钮（SPA 内翻页，避免整页重载）。 */
+export const CLICK_NEXT_PAGE = script(
+  `const t=(e)=>(e?.innerText||'').replace(/\\s+/g,' ').trim();` +
+    `const btn=[...document.querySelectorAll('button,a')].find(el=>shown(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&!el.classList.contains('disabled')&&(/^(?:下一页|下页|next)$/i.test(t(el))||el.classList.contains('next-next')));` +
+    `if(!btn)return false;btn.click();return true;`,
+);
+
+/** 抽取编辑页的商品资料（DOM 兜底）。 */
 export const READ_ITEM = script(
   `const read=(id)=>{const r=document.getElementById('sell-field-'+id);if(!r)return null;` +
     `const i=[...r.querySelectorAll('input,textarea')].find(x=>shown(x)&&!['checkbox','radio','file','hidden'].includes(x.type));` +
     `return i?i.value:null;};` +
     `const imgs=(id)=>{const r=document.getElementById('sell-field-'+id);if(!r)return [];` +
     `return [...r.querySelectorAll('img')].map(i=>i.src).filter(s=>s&&!s.endsWith('.svg'));};` +
-    `const radio=(rootSel)=>{const r=document.querySelector(rootSel);if(!r)return null;` +
-    `const on=[...r.querySelectorAll('input[type=radio]')].find(x=>x.checked);` +
-    `if(!on)return null;const lab=on.closest('label')||on.parentElement;return (lab?(lab.innerText||''):'').replace(/\\s+/g,' ').trim();};` +
     `const radioIndex=(id)=>{const r=document.getElementById('sell-field-'+id);if(!r)return null;` +
     `const rs=[...r.querySelectorAll('input[type=radio]')];const i=rs.findIndex(x=>x.checked);return i<0?null:i;};` +
     `const trs=[...document.querySelectorAll('#sell-field-sku table tbody tr')];` +
@@ -76,6 +96,260 @@ export const READ_ITEM = script(
     `price:tr.querySelector('td.sell-sku-cell-money input')?.value??null,` +
     `qty:tr.querySelector('td.sell-sku-cell-number input')?.value??null}))});`,
 );
+
+/** 解析标准 JSON 或淘宝 mtop JSONP（如 `mtopjsonp1({...})`）。 */
+export function parseJsonOrJsonp(body: unknown): unknown {
+  if (body && typeof body === 'object') return body;
+  if (typeof body !== 'string') return null;
+  const trimmed = body.trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const match = trimmed.match(/^[a-zA-Z0-9_$.]+\(([\s\S]+)\);?$/);
+    if (!match) return null;
+    try {
+      return JSON.parse(match[1]);
+    } catch {
+      return null;
+    }
+  }
+}
+
+export function normalizeTaobaoImageUrl(raw: string): string {
+  let url = String(raw || '').trim();
+  if (!url) return '';
+  if (url.startsWith('//')) url = `https:${url}`;
+  if (!/^https?:\/\//i.test(url)) return '';
+  return url
+    .replace(/_\d+x\d+(?:xz|q\d+)?\.jpg_\.webp$/i, '')
+    .replace(/_\d+x\d+q\d+_\.webp$/i, '')
+    .replace(/_\d+x\d+(?:q\d+)?\.(?:jpg|png|webp)$/i, '')
+    .replace(/_Q\d+\.jpg_\.webp$/i, '');
+}
+
+type CapturedListItem = {
+  goodsId: string;
+  title: string;
+  price: string;
+  thumbnail: string;
+  editUrl: string;
+};
+
+/** 从千牛/淘宝列表 XHR JSON 中通用提取商品数组与总数。 */
+export function extractTaobaoListFromJson(payload: unknown): {
+  items: CapturedListItem[];
+  total: number | null;
+} {
+  const items = new Map<string, CapturedListItem>();
+  let total: number | null = null;
+  const visited = new Set<unknown>();
+
+  const walk = (node: unknown, depth: number) => {
+    if (!node || typeof node !== 'object' || depth > 8 || visited.has(node)) return;
+    visited.add(node);
+    if (Array.isArray(node)) {
+      for (const entry of node) {
+        if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+          const rec = entry as Record<string, unknown>;
+          const rawId = rec.itemId ?? rec.numIid ?? rec.num_iid ?? rec.goodsId ?? rec.id;
+          const rawTitle = rec.title ?? rec.itemName ?? rec.goodsName ?? rec.name;
+          if (
+            (typeof rawId === 'string' || typeof rawId === 'number') &&
+            /^\d{6,}$/.test(String(rawId)) &&
+            typeof rawTitle === 'string' &&
+            rawTitle.trim().length >= 2
+          ) {
+            const goodsId = String(rawId);
+            const rawPrice =
+              rec.price ?? rec.reservePrice ?? rec.minPrice ?? rec.priceText ?? rec.sellPrice ?? '';
+            const rawImg =
+              rec.picUrl ?? rec.pic_url ?? rec.img ?? rec.itemImg ?? rec.mainImg ?? rec.image ?? '';
+            const rawEdit = rec.editUrl ?? rec.editLink ?? rec.publishUrl ?? '';
+            const editUrl =
+              typeof rawEdit === 'string' && /^https?:\/\//i.test(rawEdit)
+                ? rawEdit
+                : typeof rawEdit === 'string' && rawEdit.startsWith('//')
+                  ? `https:${rawEdit}`
+                  : '';
+            items.set(goodsId, {
+              goodsId,
+              title: rawTitle.trim(),
+              price:
+                typeof rawPrice === 'string' || typeof rawPrice === 'number'
+                  ? String(rawPrice).trim()
+                  : '',
+              thumbnail: typeof rawImg === 'string' ? normalizeTaobaoImageUrl(rawImg) : '',
+              editUrl,
+            });
+          }
+        }
+        walk(entry, depth + 1);
+      }
+      return;
+    }
+    const obj = node as Record<string, unknown>;
+    if (total === null) {
+      for (const key of ['totalCount', 'totalItem', 'totalNumber', 'total', 'totalElements']) {
+        const v = obj[key];
+        if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1000000) {
+          total = v;
+          break;
+        }
+        if (typeof v === 'string' && /^\d+$/.test(v.trim())) {
+          total = Number(v.trim());
+          break;
+        }
+      }
+    }
+    for (const value of Object.values(obj)) walk(value, depth + 1);
+  };
+
+  walk(payload, 0);
+  return { items: [...items.values()], total };
+}
+
+type CapturedItemData = {
+  title?: string;
+  code?: string;
+  outerId?: string;
+  category?: string;
+  brand?: string;
+  price?: string;
+  quantity?: string;
+  main?: string[];
+  detail?: string[];
+  skus?: { props: string[]; price: string; qty: string; code?: string }[];
+};
+
+/** 从千牛/天猫/淘宝编辑页 XHR JSON 中提取核心商品详情字段（供方案 B 与 DOM 融合）。 */
+export function extractTaobaoItemFromJson(
+  payload: unknown,
+  goodsId: string,
+): CapturedItemData | null {
+  const text = (() => {
+    try {
+      return JSON.stringify(payload);
+    } catch {
+      return '';
+    }
+  })();
+  if (!text || !text.includes(goodsId)) return null;
+
+  const result: CapturedItemData = {};
+  const mainUrls = new Set<string>();
+  const detailUrls = new Set<string>();
+  const skus: { props: string[]; price: string; qty: string; code?: string }[] = [];
+  const visited = new Set<unknown>();
+
+  const placeholderTitle = /^(?:宝贝标题|商品标题|标题|title)$/i;
+  let fallbackTitle = '';
+
+  const walk = (node: unknown, depth: number) => {
+    if (!node || typeof node !== 'object' || depth > 9 || visited.has(node)) return;
+    visited.add(node);
+    if (Array.isArray(node)) {
+      for (const el of node) walk(el, depth + 1);
+      return;
+    }
+    const obj = node as Record<string, unknown>;
+    if (typeof obj.title === 'string') {
+      const candidate = obj.title.trim();
+      if (candidate.length >= 2 && !placeholderTitle.test(candidate)) {
+        const ownsId = String(obj.itemId ?? obj.numIid ?? obj.goodsId ?? obj.id ?? '') === goodsId;
+        if (ownsId) result.title = candidate;
+        else if (!fallbackTitle) fallbackTitle = candidate;
+      }
+    }
+    if (!result.outerId && typeof obj.outerId === 'string' && obj.outerId.trim()) {
+      result.outerId = obj.outerId.trim();
+    }
+    if (!result.price && (typeof obj.price === 'string' || typeof obj.price === 'number')) {
+      const p = String(obj.price).trim();
+      if (/^\d+(?:\.\d+)?$/.test(p)) result.price = p;
+    }
+    if (
+      !result.quantity &&
+      (typeof obj.quantity === 'string' || typeof obj.quantity === 'number')
+    ) {
+      const q = String(obj.quantity).trim();
+      if (/^\d+$/.test(q)) result.quantity = q;
+    }
+    if (!result.category && typeof obj.catName === 'string' && obj.catName.trim()) {
+      result.category = obj.catName.trim();
+    }
+    if (!result.brand && typeof obj.brandName === 'string' && obj.brandName.trim()) {
+      result.brand = obj.brandName.trim();
+    }
+    for (const imgKey of ['images', 'itemImages', 'mainImages', 'picUrls']) {
+      const arr = obj[imgKey];
+      if (Array.isArray(arr)) {
+        for (const item of arr) {
+          const u =
+            typeof item === 'string'
+              ? item
+              : item && typeof item === 'object'
+                ? String(
+                    (item as Record<string, unknown>).url ||
+                      (item as Record<string, unknown>).src ||
+                      '',
+                  )
+                : '';
+          const norm = normalizeTaobaoImageUrl(u);
+          if (norm) mainUrls.add(norm);
+        }
+      }
+    }
+    if (typeof obj.desc === 'string' && obj.desc.includes('<img')) {
+      const matches = obj.desc.matchAll(/src=["']([^"']+)["']/gi);
+      for (const m of matches) {
+        const norm = normalizeTaobaoImageUrl(m[1]);
+        if (norm) detailUrls.add(norm);
+      }
+    }
+    if (Array.isArray(obj.skuList) || Array.isArray(obj.skus)) {
+      const list = (obj.skuList || obj.skus) as unknown[];
+      for (const rawSku of list) {
+        if (!rawSku || typeof rawSku !== 'object') continue;
+        const s = rawSku as Record<string, unknown>;
+        const price = String(s.skuPrice ?? s.price ?? '').trim();
+        const qty = String(s.skuQuantity ?? s.quantity ?? s.stock ?? '0').trim();
+        if (!price && !qty) continue;
+        const props: string[] = [];
+        if (Array.isArray(s.props)) {
+          for (const p of s.props) {
+            if (typeof p === 'string' && p.trim()) props.push(p.trim());
+            else if (p && typeof p === 'object') {
+              const label = String(
+                (p as Record<string, unknown>).text ??
+                  (p as Record<string, unknown>).value ??
+                  (p as Record<string, unknown>).name ??
+                  '',
+              ).trim();
+              if (label) props.push(label);
+            }
+          }
+        } else if (typeof s.propText === 'string' && s.propText.trim()) {
+          props.push(s.propText.trim());
+        }
+        skus.push({
+          props,
+          price,
+          qty,
+          code: typeof s.skuOuterId === 'string' ? s.skuOuterId.trim() : undefined,
+        });
+      }
+    }
+    for (const value of Object.values(obj)) walk(value, depth + 1);
+  };
+
+  walk(payload, 0);
+  if (!result.title && fallbackTitle) result.title = fallbackTitle;
+  if (mainUrls.size) result.main = [...mainUrls];
+  if (detailUrls.size) result.detail = [...detailUrls];
+  if (skus.length) result.skus = skus;
+  return result.title || result.main?.length || result.skus?.length ? result : null;
+}
 
 /** 把任意图片 URL 的字节转成 JPEG（借页面 canvas，绕开 alicdn 强制 webp）。 */
 const TO_JPEG = (base64: string) =>
@@ -137,7 +411,88 @@ export class TaobaoCollector {
     ).run(shop, 'reuse');
   }
 
-  /** 读「出售中」整页列表，逐页读完并与后台总数核对。 */
+  /** 方案 B：从 CDP 网络抓包中提取千牛商品列表接口响应。 */
+  private async captureNetworkList(): Promise<{
+    items: CapturedListItem[];
+    total: number | null;
+  }> {
+    try {
+      const list = await this.bridge.call<{
+        requests?: { requestId: string; url: string; completed?: boolean; status?: number }[];
+      }>('network', { cmd: 'list' });
+      const merged = new Map<string, CapturedListItem>();
+      let total: number | null = null;
+      const candidates = [...(list?.requests || [])]
+        .reverse()
+        .filter(
+          (r) =>
+            r.completed &&
+            r.status === 200 &&
+            /(?:taobao|tmall)\.com/i.test(r.url || '') &&
+            !/\.(?:js|css|png|jpg|jpeg|webp|svg|woff2?|ico)(?:\?|$)/i.test(r.url || ''),
+        )
+        .slice(0, 25);
+      for (const req of candidates) {
+        try {
+          const detail = await this.bridge.call<{ responseBody?: unknown; body?: unknown }>(
+            'network',
+            { cmd: 'detail', requestId: req.requestId },
+          );
+          const parsed = parseJsonOrJsonp(detail?.responseBody ?? detail?.body);
+          if (!parsed) continue;
+          const extracted = extractTaobaoListFromJson(parsed);
+          if (extracted.total !== null && total === null) total = extracted.total;
+          for (const item of extracted.items) {
+            if (!merged.has(item.goodsId)) merged.set(item.goodsId, item);
+          }
+          if (merged.size >= PAGE_SIZE) break;
+        } catch {
+          /* ignore non-JSON or evicted response */
+        }
+      }
+      return { items: [...merged.values()], total };
+    } catch {
+      return { items: [], total: null };
+    }
+  }
+
+  /** 方案 B：从 CDP 网络抓包中提取编辑页商品详情接口响应。 */
+  private async captureNetworkItem(goodsId: string): Promise<CapturedItemData | null> {
+    try {
+      const list = await this.bridge.call<{
+        requests?: { requestId: string; url: string; completed?: boolean; status?: number }[];
+      }>('network', { cmd: 'list' });
+      const candidates = [...(list?.requests || [])]
+        .reverse()
+        .filter(
+          (r) =>
+            r.completed &&
+            r.status === 200 &&
+            /(?:taobao|tmall)\.com/i.test(r.url || '') &&
+            !/\.(?:js|css|png|jpg|jpeg|webp|svg|woff2?|ico)(?:\?|$)/i.test(r.url || ''),
+        )
+        .slice(0, 30);
+      for (const req of candidates) {
+        try {
+          const detail = await this.bridge.call<{ responseBody?: unknown; body?: unknown }>(
+            'network',
+            { cmd: 'detail', requestId: req.requestId },
+          );
+          const parsed = parseJsonOrJsonp(detail?.responseBody ?? detail?.body);
+          if (!parsed) continue;
+          const extracted = extractTaobaoItemFromJson(parsed, goodsId);
+          if (extracted) return extracted;
+        } catch {
+          /* ignore */
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+
+  /** 读「出售中」整页列表（CDP 抓包优先 + 增强 DOM 兜底），逐页读完并核对总数。 */
   async list(shop: Shop): Promise<CollectionState> {
     this.begin();
     this.shop = { ...shop };
@@ -150,52 +505,108 @@ export class TaobaoCollector {
       completed: 0,
       total: 0,
       outputPath: undefined,
-      message: '正在登录并核对店铺',
+      message: '正在登录千牛并核对店铺',
     });
     try {
       await this.login(shop);
+      await this.bridge.call('network', { cmd: 'start' }).catch(() => {});
       await this.bridge.navigate(LIST_URL);
       const all = new Map<string, ShopGoods>();
       let total: number | null = null;
+      let previousSig = '';
+
       for (let page = 1; page <= 250; page += 1) {
         this.guard();
-        await this.bridge.navigate(`${LIST_URL}?current=${page}&pageSize=${PAGE_SIZE}`);
         const raw = await this.bridge.wait(
-          async () =>
-            await this.bridge.eval<{
-              rows: { goodsId: string; title: string; cells: string[]; thumbnail: string }[];
+          async () => {
+            this.guard();
+            const dom = await this.bridge.eval<{
+              rows: {
+                goodsId: string;
+                title: string;
+                cells: string[];
+                price: string;
+                thumbnail: string;
+                editUrl: string;
+              }[];
               total: number | null;
               pages: number | null;
+              hasNext: boolean;
               ready: boolean;
-            }>(READ_LIST),
-          20000,
-          '商品列表未加载',
+            }>(READ_LIST);
+            const sig = (dom?.rows || [])
+              .map((r) => r.goodsId)
+              .slice(0, 5)
+              .join(',');
+            if (dom?.ready && (!previousSig || sig !== previousSig)) return dom;
+            return false;
+          },
+          25000,
+          '千牛在售商品列表未加载，请确认浏览器已停留在千牛出售中页面',
         );
-        if (raw.total !== null) {
-          if (total !== null && raw.total !== total)
+
+        const net = await this.captureNetworkList();
+        const netById = new Map(net.items.map((item) => [item.goodsId, item]));
+        const pageTotal = raw.total ?? net.total;
+        if (pageTotal !== null) {
+          if (total !== null && pageTotal !== total) {
             throw Error('翻页过程中在售商品总数发生变化，请重新读取');
-          total = raw.total;
+          }
+          total = pageTotal;
         }
+
+        // 融合 DOM 与 CDP 抓包结果：优先保留列表行真实编辑链接与接口价格/原图。
+        const pageIds: string[] = [];
         for (const row of raw.rows) {
+          const fromNet = netById.get(row.goodsId);
+          pageIds.push(row.goodsId);
           all.set(row.goodsId, {
             goodsId: row.goodsId,
-            title: row.title,
-            thumbnail: row.thumbnail,
-            price: row.cells[1] || '',
-            editUrl: `${ITEM_URL}${row.goodsId}`,
+            title: fromNet?.title || row.title,
+            thumbnail: normalizeTaobaoImageUrl(fromNet?.thumbnail || row.thumbnail),
+            price: fromNet?.price || row.price || row.cells[1] || '',
+            editUrl: row.editUrl || fromNet?.editUrl || `${ITEM_URL}${row.goodsId}`,
           });
         }
+        // 若 DOM 未抓全但 CDP 接口抓到了本页商品，一并补充。
+        for (const item of net.items) {
+          if (!all.has(item.goodsId)) {
+            pageIds.push(item.goodsId);
+            all.set(item.goodsId, {
+              goodsId: item.goodsId,
+              title: item.title,
+              thumbnail: item.thumbnail,
+              price: item.price,
+              editUrl: item.editUrl || `${ITEM_URL}${item.goodsId}`,
+            });
+          }
+        }
+
         this.update({
           goods: [...all.values()],
           message: `正在读取第 ${page} 页，已读取 ${all.size} 件在售商品`,
         });
-        // 页数按「总数 / 每页条数」算：页面上那个 "x / y" 容易被别的文案误匹配。
-        const pages = raw.total !== null ? Math.ceil(raw.total / PAGE_SIZE) : raw.pages;
-        if (!pages || page >= pages) break;
+
+        const pages = total !== null ? Math.ceil(total / PAGE_SIZE) : raw.pages;
+        if (total === 0) break;
+        if (pages && page >= pages) break;
+        if (!pages && !raw.hasNext) break;
         if (all.size > 5000) throw Error('商品数量超过第一版读取范围，请分店铺读取');
+
+        previousSig = raw.rows
+          .map((r) => r.goodsId)
+          .slice(0, 5)
+          .join(',');
+        await this.bridge.call('network', { cmd: 'start' }).catch(() => {});
+        const clickedNext = await this.bridge.eval<boolean>(CLICK_NEXT_PAGE).catch(() => false);
+        if (!clickedNext) {
+          await this.bridge.navigate(`${LIST_URL}?current=${page + 1}&pageSize=${PAGE_SIZE}`);
+        }
       }
-      if (total !== null && all.size !== total)
+
+      if (total !== null && all.size !== total) {
         throw Error(`已读取 ${all.size} 件商品，与后台总数 ${total} 不一致，请重新读取`);
+      }
       this.update({
         completeList: true,
         status: 'ready',
@@ -219,10 +630,13 @@ export class TaobaoCollector {
     name: string,
     assetsDir: string,
   ): Promise<{ name: string; asset: Awaited<ReturnType<typeof saveImage>> } | null> {
-    const original = url.replace(/_\d+x\d+q\d+_\.webp$/, '');
+    const original = normalizeTaobaoImageUrl(url);
+    if (!original) return null;
     let bytes: Buffer;
     try {
-      const res = await fetch(original);
+      const res = await fetch(original, {
+        headers: { Referer: 'https://myseller.taobao.com/' },
+      });
       if (!res.ok) return null;
       bytes = Buffer.from(await res.arrayBuffer());
     } catch {
@@ -246,24 +660,51 @@ export class TaobaoCollector {
     return { name, asset };
   }
 
-  /** 打开编辑页把一个商品抽成 Product（含图片资产）。 */
+  /** 打开编辑页把一个商品抽成 Product（方案 B：CDP 网络抓包 + DOM 融合 + 单规格兜底）。 */
   private async readGoods(goods: ShopGoods, assetsDir: string) {
     this.guard();
-    await this.bridge.navigate(`${ITEM_URL}${goods.goodsId}`);
-    const raw = await this.bridge.wait(
+    await this.bridge.call('network', { cmd: 'start' }).catch(() => {});
+    const targetUrl =
+      goods.editUrl &&
+      /^https:\/\/(?:sell\.publish\.tmall|item\.publish\.taobao)\.com\//i.test(goods.editUrl)
+        ? goods.editUrl
+        : `${ITEM_URL}${goods.goodsId}`;
+    await this.bridge.navigate(targetUrl);
+
+    const domRaw = await this.bridge.wait(
       async () => {
         this.guard();
         const value = await this.bridge.eval<string>(READ_ITEM);
         try {
           const p = JSON.parse(value || '{}');
-          return p.title ? p : false;
+          if (p.title) return p;
         } catch {
-          return false;
+          /* ignore */
         }
+        const net = await this.captureNetworkItem(goods.goodsId);
+        if (net?.title) return { ...net, __fromNetwork: true };
+        return false;
       },
       30000,
       '商品编辑页未加载',
     );
+    const netRaw = domRaw.__fromNetwork ? domRaw : await this.captureNetworkItem(goods.goodsId);
+    const raw = {
+      ...domRaw,
+      title: domRaw.title || netRaw?.title || goods.title,
+      code: domRaw.code || netRaw?.code || '',
+      outerId: domRaw.outerId || netRaw?.outerId || '',
+      category: domRaw.category || netRaw?.category || '',
+      brand: domRaw.brand || netRaw?.brand || '',
+      price: domRaw.price || netRaw?.price || goods.price || '',
+      quantity: domRaw.quantity || netRaw?.quantity || '',
+      main: (domRaw.main?.length ? domRaw.main : netRaw?.main) || [],
+      detail: (domRaw.detail?.length ? domRaw.detail : netRaw?.detail) || [],
+      threeToFour: domRaw.threeToFour || [],
+      whiteBg: domRaw.whiteBg || [],
+      skus: (domRaw.skus?.length ? domRaw.skus : netRaw?.skus) || [],
+    };
+
     const warnings: string[] = [];
     const category = String(raw.category || '')
       .replace(/当前类目/g, '')
@@ -275,7 +716,7 @@ export class TaobaoCollector {
     const province = parsedOrigin?.province || '广东';
     const city = parsedOrigin?.city || '深圳';
     if (!parsedOrigin) warnings.push('发货地未读取，已填默认「广东/深圳」，导入后须核对');
-    // 三个单选按「选中下标」还原文字；顺序与后台一致。
+
     const SHELF = ['立刻上架', '定时上架', '放入仓库'];
     const DELIVERY = ['今日发', '48小时', '大于48小时'];
     const EXTRACT = ['电子交易凭证', '邮寄'];
@@ -287,6 +728,37 @@ export class TaobaoCollector {
     const shelfTime = pick(raw.shelfTime, SHELF, '放入仓库', '上架时间');
     const deliveryTime = pick(raw.deliveryTime, DELIVERY, '48小时', '发货时间');
     const extractWay = pick(raw.extractWay, EXTRACT, '邮寄', '提取方式');
+
+    const parsedSkus = (
+      raw.skus as { props?: string[]; price?: string; qty?: string; code?: string }[]
+    ).map((sku) => ({
+      spec: (sku.props || []).join(' / ') || '默认规格',
+      group: '',
+      single: String(sku.price || ''),
+      stock: String(sku.qty || '0'),
+      code: String(sku.code || ''),
+      image: '',
+      options: (sku.props || []).map((value, i) => ({
+        name: i === 0 ? '颜色' : `规格${i + 1}`,
+        value,
+      })),
+    }));
+
+    // 单规格（一口价）兜底：编辑页没有多规格表时，用一口价与总库存构造默认 SKU。
+    if (!parsedSkus.length && raw.price) {
+      const cleanPrice = String(raw.price).replace(/[^\d.]/g, '');
+      if (cleanPrice) {
+        parsedSkus.push({
+          spec: '默认规格',
+          group: '',
+          single: cleanPrice,
+          stock: String(raw.quantity || '0').replace(/[^\d]/g, '') || '0',
+          code: String(raw.outerId || ''),
+          image: '',
+          options: [{ name: '规格', value: '默认规格' }],
+        });
+      }
+    }
 
     const product: Product = {
       id: randomUUID(),
@@ -307,18 +779,7 @@ export class TaobaoCollector {
       demo: false,
       source: `淘宝采集：${this.shop!.name}；商品ID ${goods.goodsId}`,
       templateFormat: '淘宝运营模板 v4',
-      skus: (raw.skus as any[]).map((sku) => ({
-        spec: (sku.props as string[]).join(' / ') || '默认规格',
-        group: '',
-        single: String(sku.price || ''),
-        stock: String(sku.qty || '0'),
-        code: '',
-        image: '',
-        options: (sku.props as string[]).map((value, i) => ({
-          name: i === 0 ? '颜色' : `规格${i + 1}`,
-          value,
-        })),
-      })),
+      skus: parsedSkus,
       main: [],
       detail: [],
       threeToFour: [],
@@ -339,12 +800,17 @@ export class TaobaoCollector {
       },
     };
 
+    const mainCandidates = raw.main?.length
+      ? (raw.main as string[])
+      : goods.thumbnail
+        ? [goods.thumbnail]
+        : [];
     const plan: [
       keyof Pick<Product, 'main' | 'detail' | 'threeToFour' | 'whiteBg'>,
       string[],
       string,
     ][] = [
-      ['main', raw.main as string[], '1:1主图'],
+      ['main', mainCandidates, '1:1主图'],
       ['detail', raw.detail as string[], '详情图'],
       ['threeToFour', raw.threeToFour as string[], '3:4主图'],
       ['whiteBg', raw.whiteBg as string[], '白底图'],
@@ -365,6 +831,29 @@ export class TaobaoCollector {
     if (!product.main.length) throw Error('该商品没有读到 1:1 主图，未导出');
     if (!product.skus.length) throw Error('该商品没有读到 SKU，未导出');
     return { product, warnings };
+  }
+
+  /** 供 MCP 隔离通道读取单件淘宝/天猫在售商品完整详情，不影响桌面采集页状态。 */
+  async readDetail(
+    shop: Shop,
+    goodsId: string,
+    assetsDir: string,
+  ): Promise<{ product: Product; warnings: string[] }> {
+    this.begin();
+    this.shop = { ...shop };
+    try {
+      await fs.mkdir(assetsDir, { recursive: true, mode: 0o700 });
+      await this.login(shop);
+      const found: ShopGoods = this.state.goods.find((item) => item.goodsId === goodsId) || {
+        goodsId,
+        title: '',
+        thumbnail: '',
+        price: '',
+      };
+      return await this.readGoods(found, assetsDir);
+    } finally {
+      this.controller = undefined;
+    }
   }
 
   async export(ids: string[], destination: string) {

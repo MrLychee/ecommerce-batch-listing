@@ -1402,13 +1402,21 @@ export function ShopManagement({
                               {shop.name}
                             </button>
                             <div className="shop-id-meta">
-                              {boundId ? (
-                                <span className="shop-bound-id" title="已绑定后台店铺编号">
-                                  ID {boundId}
-                                </span>
-                              ) : (
-                                <span className="shop-unbound-tag">待核对绑定</span>
-                              )}
+                              {(() => {
+                                const bind = shopBindMeta(
+                                  shop,
+                                  normalizePlatform(shop.platform),
+                                  boundId,
+                                );
+                                return (
+                                  <span
+                                    className={bind.bound ? 'shop-bound-id' : 'shop-unbound-tag'}
+                                    title={bind.title}
+                                  >
+                                    {bind.label}
+                                  </span>
+                                );
+                              })()}
                             </div>
                           </div>
                         </td>
@@ -1992,9 +2000,16 @@ export function ShopPicker({
                         <span className="shop-option-sep" aria-hidden="true">
                           ·
                         </span>
-                        <span className={boundId ? 'shop-option-bound' : 'shop-option-unbound'}>
-                          {boundId ? `ID ${boundId}` : '待核对绑定'}
-                        </span>
+                        {(() => {
+                          const bind = shopBindMeta(shop, platformId, boundId);
+                          return (
+                            <span
+                              className={bind.bound ? 'shop-option-bound' : 'shop-option-unbound'}
+                            >
+                              {bind.label}
+                            </span>
+                          );
+                        })()}
                       </span>
                     </div>
                     <span className={`status ${statusTone}`}>{statusText}</span>
@@ -2045,6 +2060,23 @@ export function ShopPicker({
 }
 export const maskAccount = (account: string) =>
   /^\d{11}$/.test(account) ? `${account.slice(0, 3)}****${account.slice(-4)}` : account;
+
+function shopBindMeta(shop: Shop, platformId: PlatformId, boundId: string) {
+  if (boundId) {
+    return { bound: true, label: `ID ${boundId}`, title: '已绑定后台店铺编号' };
+  }
+  if (shop.loginObservation?.status === 'verified' || shop.boundAt) {
+    return {
+      bound: true,
+      label: platformId === 'taobao' ? '已核对千牛身份' : '已核对登录',
+      title: '已通过后台身份核对',
+    };
+  }
+  if (platformId === 'taobao') {
+    return { bound: true, label: '按店名核对', title: '淘宝按千牛后台店铺名核对' };
+  }
+  return { bound: false, label: '待核对绑定', title: '尚未核对后台店铺绑定' };
+}
 
 /**
  * 到店安装：表格里填的是意图（要不要装、装到店还是到家、用哪个模板），

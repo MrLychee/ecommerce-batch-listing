@@ -56,10 +56,10 @@ export const PLATFORMS: Record<PlatformId, PlatformDefinition> = {
     enabled: true,
     label: '淘宝',
     portal: 'https://myseller.taobao.com/home.htm',
-    accountExample: '例如：淘宝会员名或手机号',
+    accountExample: '例如：主账号:子账号、淘宝会员名或手机号',
     accountHint:
-      '填写千牛登录用的淘宝会员名或手机号；淘宝账号不是「店铺名:子账号」格式，店铺名称请手动填写。',
-    allowsSubAccount: false,
+      '填写千牛登录用的子账号（主账号:子账号）、淘宝会员名或手机号；店铺名称请填写与千牛后台一致的名称。',
+    allowsSubAccount: true,
     derivesNameFromAccount: false,
     namePlaceholder: '填写与千牛后台一致的店铺名称',
     loginHint:

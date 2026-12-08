@@ -19,6 +19,10 @@ import type { PageFacts, PageRecovery, RecoveryResult } from '../agent-service';
 const TAOBAO_TRUSTED_ORIGINS = [
   TAOBAO_LOGIN_URL,
   'https://loginmyseller.taobao.com',
+  'https://havanalogin.taobao.com',
+  'https://login.taobao.com',
+  'https://qianniu.taobao.com',
+  'https://item.publish.taobao.com',
   'https://sell.publish.tmall.com',
 ];
 const stages: Record<string, TaskStep> = {

@@ -206,6 +206,62 @@ test('编辑新标签页必须匹配来源和商品编号，普通 ID: 行能找
   }
 });
 
+test('新标签页在后台打开时能按 goods_id 精准定位，不被列表页 active tab 遮挡', async () => {
+  const c = new ShopCollector(
+    '',
+    '',
+    async () => '',
+    () => {},
+    () => true,
+  );
+  const findArgs = [];
+  c.bridge = {
+    navigate: async () => {},
+    eval: async (code) => {
+      if (code.includes('saleListEntry')) return { count: 1, selector: '@sale' };
+      if (code.includes('readSalePage'))
+        return {
+          ready: true,
+          active: true,
+          paginationKnown: true,
+          goods: [{ goodsId: '1008754415134', title: '赛轮轮胎' }],
+          hasNext: false,
+        };
+      return 'https://mms.pinduoduo.com/goods/goods_list';
+    },
+    snapshot: async () => ({
+      tree: [
+        {
+          role: 'row',
+          name: '赛轮轮胎 ID: 1008754415134',
+          children: [{ role: 'link', name: '编辑', ref: '@edit' }],
+        },
+      ],
+    }),
+    call: async (action, args) => {
+      if (action === 'find_tab') {
+        findArgs.push(args);
+        if (args.active) throw Error('find_tab(active:true): no foreground tab matching target');
+        if (args.url === 'goods_id=1008754415134') {
+          return {
+            url: 'https://mms.pinduoduo.com/goods/goods_add/index?id=888999&goods_id=1008754415134',
+          };
+        }
+      }
+    },
+    wait: async (check, _timeout, message) => {
+      const value = await check();
+      if (!value) throw Error(message);
+      return value;
+    },
+  };
+  await c.openGoods({ goodsId: '1008754415134', title: '赛轮轮胎' });
+  assert.deepEqual(findArgs, [
+    { url: 'goods_id=1008754415134', active: true },
+    { url: 'goods_id=1008754415134' },
+  ]);
+});
+
 test('重试时复用已打开的对应编辑页，或使用列表刷新后才出现的完整编辑链接', async () => {
   const list = 'https://mms.pinduoduo.com/goods/goods_list';
   const editor = 'https://mms.pinduoduo.com/goods/goods_add/index?id=1002&goods_id=001234';

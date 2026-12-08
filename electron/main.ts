@@ -104,6 +104,10 @@ let lastLoginShopId = '';
 let collector: ShopCollector;
 let taobaoCollector: TaobaoCollector;
 let douyinCollector: DouyinCollector;
+/** MCP 专用隔离采集器：独立缓存目录、静默 emit，绝不干扰桌面「店铺商品采集」页面状态。 */
+let mcpPddCollector: ShopCollector;
+let mcpTaobaoCollector: TaobaoCollector;
+let mcpDouyinCollector: DouyinCollector;
 /** 当前活动的采集器：按店铺平台在 collection:list 时切换。 */
 let activeCollector: ShopCollector | TaobaoCollector | DouyinCollector;
 const root = () => app.getAppPath();
@@ -1012,6 +1016,52 @@ else {
             ),
       );
       activeCollector = collector;
+      const mcpCacheDir = path.join(app.getPath('userData'), 'collection-cache-mcp');
+      mcpPddCollector = new ShopCollector(
+        mcpCacheDir,
+        resource('templates', '商品资料模板.xlsx'),
+        decryptShopPassword,
+        () => {},
+        (shop) =>
+          store
+            .all<Shop>('shops')
+            .some(
+              (current) =>
+                current.id === shop.id &&
+                current.updatedAt === shop.updatedAt &&
+                normalizePlatform(current.platform) === 'pdd',
+            ),
+      );
+      mcpTaobaoCollector = new TaobaoCollector(
+        mcpCacheDir,
+        resource('templates', '淘宝商品资料模板.xlsx'),
+        decryptShopPassword,
+        () => {},
+        (shop) =>
+          store
+            .all<Shop>('shops')
+            .some(
+              (current) =>
+                current.id === shop.id &&
+                current.updatedAt === shop.updatedAt &&
+                normalizePlatform(current.platform) === 'taobao',
+            ),
+      );
+      mcpDouyinCollector = new DouyinCollector(
+        mcpCacheDir,
+        resource('templates', '抖店商品资料模板.xlsx'),
+        decryptShopPassword,
+        () => {},
+        (shop) =>
+          store
+            .all<Shop>('shops')
+            .some(
+              (current) =>
+                current.id === shop.id &&
+                current.updatedAt === shop.updatedAt &&
+                normalizePlatform(current.platform) === 'douyin',
+            ),
+      );
       handler('collection:state', () => activeCollector.state);
       handler('collection:cancel', () => activeCollector.cancel());
       handler(
@@ -1603,6 +1653,113 @@ else {
             const tasks = store.all<Task>('tasks').filter((t) => byId.has(t.id));
             return { taskIds, tasks };
           }),
+        readShopListings: ({ shopId, refresh }) =>
+          enqueueSerial(async () => {
+            guardAgent();
+            if (runner.isActive) throw new Error('请等待当前商品任务结束，再读取店铺上架信息');
+            if (activeCollector?.busy) throw new Error('桌面端正在采集店铺商品，请等待完成后重试');
+            const shop = store.all<Shop>('shops').find((s) => s.id === shopId);
+            if (!shop) throw new Error(`未找到目标店铺：${shopId}`);
+            const platform = normalizePlatform(shop.platform);
+            if (!shop.credentialsSaved && platform !== 'douyin') {
+              throw new Error('请先到店铺管理保存该店铺的账号密码');
+            }
+            requireEnabledPlatform(shop.platform);
+            // 使用 MCP 专用隔离采集器，绝不修改桌面 UI 的 activeCollector 或推送 collection:changed。
+            const targetCollector =
+              platform === 'taobao'
+                ? mcpTaobaoCollector
+                : platform === 'douyin'
+                  ? mcpDouyinCollector
+                  : mcpPddCollector;
+            if (
+              !refresh &&
+              targetCollector.state.shopId === shop.id &&
+              targetCollector.state.goods.length > 0
+            ) {
+              return targetCollector.state;
+            }
+            return targetCollector.list(shop);
+          }),
+        readShopListingDetail: ({ shopId, goodsId, saveToLibrary }) =>
+          enqueueSerial(async () => {
+            guardAgent();
+            if (runner.isActive) throw new Error('请等待当前商品任务结束，再读取商品详情');
+            if (activeCollector?.busy) throw new Error('桌面端正在采集店铺商品，请等待完成后重试');
+            const shop = store.all<Shop>('shops').find((s) => s.id === shopId);
+            if (!shop) throw new Error(`未找到目标店铺：${shopId}`);
+            const platform = normalizePlatform(shop.platform);
+            if (!shop.credentialsSaved && platform !== 'douyin') {
+              throw new Error('请先到店铺管理保存该店铺的账号密码');
+            }
+            requireEnabledPlatform(shop.platform);
+            const mcpBase = path.join(app.getPath('userData'), 'collection-cache-mcp');
+            fs.mkdirSync(mcpBase, { recursive: true, mode: 0o700 });
+            const tempDir = fs.mkdtempSync(path.join(mcpBase, 'detail-'));
+            try {
+              let product: Product;
+              let warnings: string[] = [];
+              let sourceAssetDir = tempDir;
+              if (platform === 'taobao') {
+                const res = await mcpTaobaoCollector.readDetail(shop, goodsId, tempDir);
+                product = res.product;
+                warnings = res.warnings;
+              } else if (platform === 'douyin') {
+                const res = await mcpDouyinCollector.readDetail(shop, goodsId);
+                product = res.product;
+                warnings = res.warnings;
+                sourceAssetDir = res.assetsDir;
+              } else {
+                const res = await mcpPddCollector.readDetail(shop, goodsId, tempDir);
+                product = res.product;
+                warnings = res.warnings;
+              }
+              if (saveToLibrary) {
+                saveCollectedProduct(
+                  store,
+                  product,
+                  { shopId, goodsId },
+                  sourceAssetDir,
+                  assetsDir(),
+                );
+                emitWorkspaceChanged();
+              }
+              return { product, warnings, savedToLibrary: saveToLibrary };
+            } finally {
+              fs.rmSync(tempDir, { recursive: true, force: true });
+            }
+          }),
+        importShopListingsToLibrary: ({ shopId, goodsIds }) =>
+          enqueueSerial(async () => {
+            guardAgent();
+            if (runner.isActive) throw new Error('请等待当前商品任务结束，再采集店铺商品');
+            if (activeCollector?.busy) throw new Error('桌面端正在采集店铺商品，请等待完成后重试');
+            const shop = store.all<Shop>('shops').find((s) => s.id === shopId);
+            if (!shop) throw new Error(`未找到目标店铺：${shopId}`);
+            const platform = normalizePlatform(shop.platform);
+            if (platform !== 'pdd') {
+              throw new Error(
+                `${platformMeta(platform).label}请使用 read_shop_listing_detail(shopId, goodsId, saveToLibrary=true) 读取完整详情并存入商品库`,
+              );
+            }
+            if (mcpPddCollector.state.shopId !== shopId) {
+              throw new Error('请先调用 read_shop_listings 读取该店铺的在售列表');
+            }
+            const existing = new Set(
+              store
+                .all<Product>('products')
+                .filter((p) => p.collectionSource?.shopId === shopId)
+                .map((p) => p.collectionSource!.goodsId),
+            );
+            const result = await mcpPddCollector.saveToLibrary(
+              goodsIds,
+              (id) => existing.has(id),
+              (product, goodsId, temporary) =>
+                saveCollectedProduct(store, product, { shopId, goodsId }, temporary, assetsDir()),
+            );
+            emitWorkspaceChanged();
+            return result;
+          }),
         stopTasks: () =>
           enqueueSerial(() => {
             runner.stop();
@@ -1727,6 +1884,9 @@ else {
   });
   app.on('before-quit', () => {
     void mcpServer?.stop();
+    mcpPddCollector?.cancel();
+    mcpTaobaoCollector?.cancel();
+    mcpDouyinCollector?.cancel();
     activeCollector?.cancel();
     if (updateTimer) clearInterval(updateTimer);
     updater?.cancel();

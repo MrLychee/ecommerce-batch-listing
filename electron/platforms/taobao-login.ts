@@ -24,7 +24,10 @@ export const TAOBAO_WORKBENCH = 'https://myseller.taobao.com/home.htm';
 export const TAOBAO_LOGOUT_URL =
   'https://login.taobao.com/member/logout.jhtml?f=top&redirectURL=https%3A%2F%2Fwww.taobao.com%2F';
 
-export const TAOBAO_LOGIN_URL =
+export const TAOBAO_LOGIN_URL = 'https://loginmyseller.taobao.com/';
+
+/** 千牛官网登录页不可达或超时时的兜底登录页（直接打开内嵌登录表单）。 */
+export const TAOBAO_LOGIN_FALLBACK_URL =
   'https://havanalogin.taobao.com/mini_login.htm?lang=zh_CN&appName=taobao&appEntrance=qianniu_pc_web' +
   '&styleType=vertical&notLoadSsoView=true&notKeepLogin=false&isMobile=false' +
   `&returnUrl=${encodeURIComponent(TAOBAO_WORKBENCH)}`;
@@ -288,12 +291,22 @@ export class TaobaoLogin {
       }
     }
     await this.step('打开千牛登录页', async () => {
-      await this.bridge.navigate(TAOBAO_LOGIN_URL);
-      await this.poll(
-        (state) => state.trusted && (state.form || state.challenge || state.leftLogin),
-        '千牛登录页未加载，请检查已连接的浏览器',
-        20000,
-      );
+      const waitLoginReady = (timeout: number) =>
+        this.poll(
+          (state) =>
+            state.trusted && (state.loginPage || state.form || state.challenge || state.leftLogin),
+          '千牛登录页未加载，请检查已连接的浏览器',
+          timeout,
+        );
+      try {
+        await this.bridge.navigate(TAOBAO_LOGIN_URL);
+        await waitLoginReady(15000);
+      } catch (error) {
+        if (error instanceof ShopLoginError) throw error;
+        // 千牛官网登录页打开失败或超时时，自动回落到 havanalogin 兜底登录页。
+        await this.bridge.navigate(TAOBAO_LOGIN_FALLBACK_URL);
+        await waitLoginReady(20000);
+      }
     });
     const page = await this.state();
     if (page.leftLogin) {
@@ -314,8 +327,9 @@ export class TaobaoLogin {
       }
     });
     try {
-      // 没有可用密码时不猜测，交给运营在浏览器里扫码或短信登录。
-      if (!password) {
+      // 千牛官网登录页的密码框常在跨域 iframe 内或默认扫码登录；
+      // 没有可用密码或当前页未直接暴露密码表单时，交由用户在千牛官网扫码/短信/密码登录。
+      if (!password || !page.form) {
         await this.step('等待人工登录', () => this.waitForManualLogin(shop, 90000));
         return;
       }

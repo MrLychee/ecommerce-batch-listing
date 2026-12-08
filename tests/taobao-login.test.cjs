@@ -268,8 +268,12 @@ test('relogin：登录页出现滑块时先交人工处理，不读取密码', a
 });
 
 test('登录页地址与工作台地址都是该平台后台的合法入口', () => {
+  const { TAOBAO_LOGIN_FALLBACK_URL } = require('../dist-electron/electron/platforms/taobao-login');
   assert.match(TAOBAO_WORKBENCH, /^https:\/\/myseller\.taobao\.com\//);
-  assert.match(TAOBAO_LOGIN_URL, /^https:\/\/havanalogin\.taobao\.com\/mini_login\.htm\?/);
-  assert.match(TAOBAO_LOGIN_URL, /returnUrl=https%3A%2F%2Fmyseller\.taobao\.com%2Fhome\.htm/);
-  assert.match(TAOBAO_LOGIN_URL, /appEntrance=qianniu_pc_web/);
+  assert.equal(TAOBAO_LOGIN_URL, 'https://loginmyseller.taobao.com/');
+  assert.match(TAOBAO_LOGIN_FALLBACK_URL, /^https:\/\/havanalogin\.taobao\.com\/mini_login\.htm\?/);
+  assert.match(
+    TAOBAO_LOGIN_FALLBACK_URL,
+    /returnUrl=https%3A%2F%2Fmyseller\.taobao\.com%2Fhome\.htm/,
+  );
 });

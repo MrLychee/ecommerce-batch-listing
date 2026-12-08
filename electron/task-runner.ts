@@ -368,6 +368,84 @@ export class TaskRunner {
       );
     }
   }
+  /**
+   * 老资料、导出再导入的资料、以及被手改过的资料，可能把 `main` / `detail` / `skus`
+   * 存成对象或字符串。执行前统一归一成数组，避免后面展开时抛
+   * “object is not iterable (cannot read property Symbol(Symbol.iterator))”。
+   * 只在真的改动了东西时才回写并记一行日志，保持任务记录可追溯。
+   */
+  private normalizeSnapshot(t: Task): void {
+    const p = t.productSnapshot as unknown as Record<string, unknown>;
+    const asNames = (value: unknown): string[] =>
+      Array.isArray(value)
+        ? value.filter((v): v is string => typeof v === 'string' && v.length > 0)
+        : typeof value === 'string' && value
+          ? [value]
+          : typeof value === 'object' && value !== null
+            ? Object.values(value as Record<string, unknown>).filter(
+                (v): v is string => typeof v === 'string' && v.length > 0,
+              )
+            : [];
+    const beforeMain = Array.isArray(p.main) ? null : JSON.stringify(p.main ?? null);
+    const beforeDetail = Array.isArray(p.detail) ? null : JSON.stringify(p.detail ?? null);
+    const beforeSkus = Array.isArray(p.skus) ? null : JSON.stringify(p.skus ?? null);
+    const hasBadOptions =
+      Array.isArray(p.skus) &&
+      p.skus.some((sku) => {
+        if (!sku || typeof sku !== 'object') return true;
+        const opts = (sku as Record<string, unknown>).options;
+        return opts !== undefined && !Array.isArray(opts);
+      });
+    if (beforeMain === null && beforeDetail === null && beforeSkus === null && !hasBadOptions)
+      return;
+
+    const main = asNames(p.main);
+    const detail = asNames(p.detail);
+    const skus = Array.isArray(p.skus)
+      ? p.skus
+      : Object.values((p.skus as Record<string, unknown>) || {}).filter(
+          (v): v is Record<string, unknown> => typeof v === 'object' && v !== null,
+        );
+    const fixed = skus.map((sku) => {
+      const s = (sku || {}) as Record<string, unknown>;
+      if (Array.isArray(s.options)) return s;
+      const options = Object.values((s.options as Record<string, unknown>) || {}).filter(
+        (v): v is Record<string, unknown> => typeof v === 'object' && v !== null,
+      );
+      return { ...s, options };
+    });
+    this.patch(
+      t,
+      {
+        productSnapshot: {
+          ...t.productSnapshot,
+          main,
+          detail,
+          skus: fixed,
+        } as Task['productSnapshot'],
+      },
+      '资料里的图片/规格不是数组，已按数组修正后继续',
+    );
+  }
+
+  /** 把资料各字段的真实类型拼成一行，TypeError 时写进日志用于定位。 */
+  private describeSnapshot(p: unknown): string {
+    const obj = (p || {}) as Record<string, unknown>;
+    const typeOf = (v: unknown): string =>
+      Array.isArray(v)
+        ? `array(${v.length})`
+        : v === null
+          ? 'null'
+          : typeof v === 'object'
+            ? `object{${Object.keys(v as Record<string, unknown>)
+                .slice(0, 4)
+                .join(',')}}`
+            : typeof v;
+    return Object.keys(obj)
+      .map((key) => `${key}=${typeOf(obj[key])}`)
+      .join(' ');
+  }
+
   private preflight(t: Task): Shop {
     const shop = this.store.all<Shop>('shops').find((s) => s.id === t.shopId);
     if (!shop) throw new ExecutionError('shop_changed', '任务对应店铺已不存在', 'confirm_shop');
@@ -447,8 +525,7 @@ export class TaskRunner {
         (count, _, i) => count * new Set(skus.map((s) => s.options?.[i]?.value)).size,
         1,
       );
-      if (combinations !== skus.length)
-        issues.push('规格须填写后台生成的全部组合，请补全 Excel');
+      if (combinations !== skus.length) issues.push('规格须填写后台生成的全部组合，请补全 Excel');
     }
     if (issues.length)
       throw new ExecutionError('invalid_product', issues.join('；'), 'edit_product', false);
@@ -514,6 +591,7 @@ export class TaskRunner {
       };
       let watchdog: ReturnType<typeof setTimeout> | undefined;
       try {
+        this.normalizeSnapshot(t);
         const shop = this.preflight(t);
         // 看门狗：适配器里任何一个没有超时的 await 都可能把任务挂成“永远进行中”，
         // 用户看到的只是转圈。超过 10 分钟强制收尾，并明确告诉人去哪看。
@@ -541,6 +619,10 @@ export class TaskRunner {
         ]);
         connected = true;
       } catch (error) {
+        // 未预期的 TypeError（典型是“object is not iterable”）光看消息没法定位：把资料里
+        // 每个字段的真实类型打进日志，下一次就知道是哪一个字段不是数组。
+        if (error instanceof TypeError)
+          this.patch(t, {}, `资料结构快照：${this.describeSnapshot(t.productSnapshot)}`);
         const failure = classifyError(error, t);
         const message = failure.message.slice(0, 500);
         this.patch(

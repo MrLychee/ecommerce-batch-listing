@@ -146,31 +146,86 @@ export type TaobaoAttributePlan = {
   name: string;
   /** 要写入的值。 */
   value: string;
+  /** 后台选项写法略有差异时的候选别名（如 205mm / 205、16英寸 / 16）。 */
+  aliases?: string[];
 };
+
+export type ParsedTireSpec = {
+  /** 标准规格串，如 205/55R16 */
+  spec: string;
+  width: string;
+  aspectRatio: string;
+  rim: string;
+  loadIndex?: string;
+  speedRating?: string;
+};
+
+/** 从标题或 SKU 规格串中解析标准乘用车轮胎规格（如 205/55R16 91V、215/60ZR17 96H）。 */
+export function parseTaobaoTireSpec(text: string): ParsedTireSpec | null {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const match = raw.match(
+    /(\d{3})\s*\/\s*(\d{2})\s*[Zz]?[Rr]\s*(\d{2})(?:\s*(\d{2,3})\s*([A-Za-z]))?/,
+  );
+  if (!match) return null;
+  const [, width, aspectRatio, rim, loadIndex, speedRating] = match;
+  return {
+    spec: `${width}/${aspectRatio}R${rim}`,
+    width,
+    aspectRatio,
+    rim,
+    ...(loadIndex ? { loadIndex } : {}),
+    ...(speedRating ? { speedRating: speedRating.toUpperCase() } : {}),
+  };
+}
 
 /**
  * 从商品资料整理出待填写的类目属性。
  * 只取「有值」的属性；能否真正填进去取决于后台该类目的选项，
- * 由 selectAttribute() 在真实页面上判断（选项没有就跳过并记录）。
+ * 由 selectOption() 在真实页面上判断（选项没有就跳过并记录）。
+ * 轮胎类目下若未手动填齐参数，自动从 SKU 规格或标题拆解胎面宽/扁平比/轮辋直径/负荷/速度级别。
  */
 export function taobaoAttributePlan(
-  product: Pick<Product, 'material' | 'audience' | 'foldable' | 'attributes'>,
+  product: Pick<Product, 'material' | 'audience' | 'foldable' | 'attributes'> &
+    Partial<Pick<Product, 'category' | 'title' | 'skus'>>,
 ): TaobaoAttributePlan[] {
   const plan: TaobaoAttributePlan[] = [];
-  const push = (name: string, value: unknown) => {
+  const push = (name: string, value: unknown, aliases?: string[]) => {
     const text = String(value ?? '').trim();
-    if (text && !plan.some((item) => item.name === name)) plan.push({ name, value: text });
+    if (text && !plan.some((item) => item.name === name)) {
+      plan.push(aliases?.length ? { name, value: text, aliases } : { name, value: text });
+    }
   };
   push('材质', product.material);
   push('适用人群', product.audience);
   push('折叠功能', product.foldable);
   for (const attribute of product.attributes || []) push(attribute.name, attribute.value);
+
+  if (/轮胎|汽车胎/i.test(product.category || '')) {
+    const source = [...(product.skus || []).map((s) => s.spec || ''), product.title || ''].find(
+      (candidate) => parseTaobaoTireSpec(candidate),
+    );
+    const tire = source ? parseTaobaoTireSpec(source) : null;
+    if (tire) {
+      const fullSpec =
+        tire.loadIndex && tire.speedRating
+          ? `${tire.spec} ${tire.loadIndex}${tire.speedRating}`
+          : '';
+      push('轮胎规格', tire.spec, fullSpec ? [fullSpec] : undefined);
+      push('胎面宽度', `${tire.width}mm`, [tire.width]);
+      push('扁平比', `${tire.aspectRatio}%`, [tire.aspectRatio]);
+      push('轮辋直径', `${tire.rim}英寸`, [`${tire.rim}寸`, tire.rim]);
+      if (tire.loadIndex) push('负荷指数', tire.loadIndex);
+      if (tire.speedRating) push('速度级别', tire.speedRating);
+    }
+  }
   return plan;
 }
 
 /**
  * 把商品资料的类目路径对到天猫 AI 给出的候选项上。
  * 商品资料用 `>` 分隔（拼多多口径），页面用 `>>`，只比对最后一级。
+ * 轮胎类目额外兼容「乘用车轮胎 ↔ 汽车轮胎」等价叶子类目，并排除自行车/电动车/摩托车胎。
  * 返回候选项下标，找不到返回 -1 —— 找不到时必须停下来让运营确认，不能猜。
  */
 export function matchTaobaoCategoryPath(candidates: string[], category: string): number {
@@ -181,10 +236,21 @@ export function matchTaobaoCategoryPath(candidates: string[], category: string):
     .pop();
   if (!leaf) return -1;
   const normalized = (value: string) => value.replace(/\s+/g, '');
-  return candidates.findIndex((text) => normalized(text).includes(normalized(leaf)));
+  const exact = candidates.findIndex((text) => normalized(text).includes(normalized(leaf)));
+  if (exact >= 0) return exact;
+  if (/轮胎/.test(leaf) && !/自行车|电动车|摩托车|平衡车|童车/.test(leaf)) {
+    return candidates.findIndex((text) => {
+      const norm = normalized(text);
+      return (
+        /(?:汽车轮胎|乘用车轮胎|轿车轮胎|>>轮胎$)/.test(norm) &&
+        !/自行车|电动车|摩托车|平衡车|童车/.test(norm)
+      );
+    });
+  }
+  return -1;
 }
 
-export type TaobaoSkuRow = { values: string[]; price: string; quantity: string };
+export type TaobaoSkuRow = { values: string[]; price: string; quantity: string; code?: string };
 export type TaobaoSkuDimension = { name: string; values: string[] };
 export type TaobaoSkuPlan =
   | { kind: 'single' }
@@ -237,10 +303,12 @@ export function taobaoSkuPlan(product: Pick<Product, 'skus'>): TaobaoSkuPlan {
     values.forEach((value, i) => {
       if (!dimensions[i].values.includes(value)) dimensions[i].values.push(value);
     });
+    const skuCode = (sku.code || '').trim();
     rows.push({
       values,
       price: (sku.single || '').trim(),
       quantity: (sku.stock || '').trim(),
+      ...(skuCode ? { code: skuCode } : {}),
     });
   }
   if (!dimensions.every((dimension) => dimension.values.length)) return { kind: 'single' };
@@ -834,12 +902,19 @@ export class TaobaoPublish {
             missingField.push(item.name);
             continue;
           }
-          if (field.value === item.value) {
-            filled.push(`${item.name}=${item.value}`);
+          const candidates = [item.value, ...(item.aliases || [])];
+          if (candidates.includes(field.value)) {
+            filled.push(`${item.name}=${field.value}`);
             continue;
           }
-          const ok = await this.selectOption(field.id, item.value);
-          if (ok) filled.push(`${item.name}=${item.value}`);
+          let matchedValue = '';
+          for (const candidate of candidates) {
+            if (await this.selectOption(field.id, candidate)) {
+              matchedValue = candidate;
+              break;
+            }
+          }
+          if (matchedValue) filled.push(`${item.name}=${matchedValue}`);
           else missingOption.push(`${item.name}=${item.value}`);
         }
         const notes = [
@@ -1503,7 +1578,7 @@ export class TaobaoPublish {
     // 必须按单元格类名定位价格/数量列，不能按下标：表格前面有几个规格列取决于维度数
     // （单维度时价格是第 3 个 td，双维度时被挤到第 4 个）。实测结构：
     // [规格…, td.sell-sku-cell-money, td.sell-sku-cell-number]。
-    const cell = (row: number, column: 'money' | 'number') =>
+    const cell = (row: number, column: 'money' | 'number' | 'outerId') =>
       script(
         `const tr=[...document.querySelectorAll('#sell-field-sku table tbody tr')][${row}];` +
           `const e=tr?.querySelector('td.sell-sku-cell-${column} input');` +
@@ -1512,6 +1587,13 @@ export class TaobaoPublish {
     for (const [index, row] of rows.entries()) {
       await this.typeRaw(await this.markVisible(cell(index, 'money')), row.price);
       await this.typeRaw(await this.markVisible(cell(index, 'number')), row.quantity);
+      if (row.code) {
+        const attr = `data-tb-sku-code-${index}`;
+        const codeSelector = await this.bridge.eval<string>(
+          cell(index, 'outerId').replace(/__ATTR__/g, attr),
+        );
+        if (codeSelector) await this.typeRaw(codeSelector, row.code);
+      }
     }
   }
 

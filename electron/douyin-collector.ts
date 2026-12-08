@@ -991,6 +991,41 @@ export class DouyinCollector {
       product.skus = [{ spec: '默认规格', group: '', single: '', stock: '' }];
     return product;
   }
+  /** 供 MCP 隔离通道读取单件抖店在售商品完整详情（含类目、属性、SKU、图片），不影响桌面采集页状态。 */
+  async readDetail(
+    shop: Shop,
+    goodsId: string,
+  ): Promise<{ product: Product; warnings: string[]; assetsDir: string }> {
+    this.begin();
+    this.shop = { ...shop };
+    this.lastShop = { ...shop };
+    try {
+      await this.bridge.connect();
+      this.guard();
+      await this.ensureShop();
+      this.guard();
+      await fs.mkdir(this.cacheDirectory, { recursive: true });
+      const raw = await this.bridge.eval<string>(
+        `(${previewDetail.toString()})(${JSON.stringify(goodsId)})`,
+        20000,
+      );
+      const detail = raw ? (JSON.parse(raw) as Detail | null) : null;
+      if (!detail) throw Error('读不到抖店商品详情，请确认浏览器已登录对应抖店后台');
+      this.guard();
+      const good = this.catalogue.find((item) => item.goodsId === goodsId) || {
+        goodsId,
+        title: String(detail.title || ''),
+        thumbnail: '',
+        price: '',
+        categoryId: '',
+        categoryName: '',
+      };
+      const product = await this.toProduct(good, detail);
+      return { product, warnings: [], assetsDir: this.cacheDirectory };
+    } finally {
+      this.controller = undefined;
+    }
+  }
   /** 和拼多多、淘宝一致：一件商品一份含图模板，多件打成 ZIP，附导出结果.txt。 */
   async export(ids: string[], destination: string) {
     const picked = this.catalogue.filter((good) => ids.includes(good.goodsId));

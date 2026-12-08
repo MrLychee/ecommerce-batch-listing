@@ -94,8 +94,8 @@ export const shopIdentityMessage = (shop: Pick<ShopIdentity, 'name'>) =>
 /** 页面脚本：只返回分类和候选名称，不返回密码、Cookie 或整页正文。 */
 export const TAOBAO_LOGIN_STATE = `(() => {
   const HOST = location.hostname;
-  const KNOWN = ['havanalogin.taobao.com','loginmyseller.taobao.com','myseller.taobao.com','qianniu.taobao.com','login.taobao.com'];
-  const trusted = KNOWN.includes(HOST) || /\\.taobao\\.com$/.test(HOST);
+  const KNOWN = ['havanalogin.taobao.com','loginmyseller.taobao.com','myseller.taobao.com','qianniu.taobao.com','login.taobao.com','item.publish.taobao.com','sell.publish.tmall.com'];
+  const trusted = KNOWN.includes(HOST) || /\\.(taobao|tmall)\\.com$/.test(HOST);
   const workbenchHost = /(^|\\.)myseller\\.taobao\\.com$/.test(HOST) || /(^|\\.)qianniu\\.taobao\\.com$/.test(HOST);
   const loginHost = /havana|login/i.test(HOST);
   if (!trusted) return {trusted:false,names:[],shopNames:[],loginPage:false,form:false,rejected:false,challenge:false,leftLogin:false};

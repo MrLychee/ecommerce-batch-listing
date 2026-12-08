@@ -38,14 +38,16 @@ const script = (body: string) => `(() => {${SHOWN}${body}})()`;
 /** 增强版列表页 DOM 兜底脚本：兼容 tr / div[role=row] / Fusion 表格与中英文 ID 格式。 */
 export const READ_LIST = script(
   `const t=(e)=>(e?.innerText||'').replace(/\\s+/g,' ').trim();` +
-    `const rawRows=[...document.querySelectorAll('tr,[role="row"],.next-table-row,[data-row-key]')].filter(r=>shown(r)&&!r.closest('thead'));` +
+    `const rawRows=[...document.querySelectorAll('tr,[role="row"],.next-table-row,[data-row-key],[class*="table-row"],[class*="item-row"],[class*="goods-row"]')].filter(r=>shown(r)&&!r.closest('thead'));` +
     `const seen=new Set();const rows=[];` +
     `for(const r of rawRows){` +
     `const text=t(r);if(!text)continue;` +
     `const editLink=[...r.querySelectorAll('a[href]')].find(a=>/itemId=\\d+|goods_id=\\d+|编辑/i.test(a.href+' '+t(a)));` +
     `const linkId=editLink?.href?.match(/[?&](?:itemId|id)=(\\d{6,})/i)?.[1]||'';` +
     `const textId=text.match(/(?:商品|宝贝)?\\s*ID\\s*[:：]\\s*(\\d{6,})/i)?.[1]||'';` +
-    `const goodsId=textId||linkId;if(!goodsId||seen.has(goodsId))continue;seen.add(goodsId);` +
+    `const keyAttr=(r.getAttribute('data-row-key')||'').trim();` +
+    `const keyId=/^\\d{6,}$/.test(keyAttr)?keyAttr:'';` +
+    `const goodsId=textId||linkId||keyId;if(!goodsId||seen.has(goodsId))continue;seen.add(goodsId);` +
     `const cells=[...r.querySelectorAll('td,[role="gridcell"],[role="cell"]')].map(td=>t(td)).filter(Boolean);` +
     `const imgs=[...r.querySelectorAll('img')].map(i=>({el:i,src:i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-ks-lazyload')||'',b:i.getBoundingClientRect()})).filter(x=>x.src&&!/\\.svg(?:\\?|$)|^data:/i.test(x.src));` +
     `const mainImg=imgs.find(x=>x.b.width>=28||x.b.height>=28)||imgs[0];` +
@@ -61,7 +63,24 @@ export const READ_LIST = script(
     `const pageMatch=bodyText.match(/\\b(\\d+)\\s*\\/\\s*(\\d+)\\b/);` +
     `const hasNext=!![...document.querySelectorAll('button,a')].find(el=>shown(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&(/^(?:下一页|下页|next)$/i.test(t(el))||el.classList.contains('next-next')));` +
     `const empty=/共\\s*0\\s*(?:件商品|件|条)|暂无(?:出售中)?商品|没有找到符合条件的商品/.test(bodyText);` +
-    `return {rows,total:totalMatch?Number(totalMatch[1]):null,pages:pageMatch?Number(pageMatch[2]):null,hasNext,ready:rows.length>0||empty};`,
+    `return {rows,total:totalMatch?Number(totalMatch[1]):null,pages:pageMatch?Number(pageMatch[2]):null,hasNext,empty,ready:rows.length>0||empty};`,
+);
+
+/** 自动关闭千牛/天猫页面的营销公告、新手引导等遮挡弹窗（绝不误点删除/下架/提交等业务按钮）。 */
+export const DISMISS_POPUPS = script(
+  `const t=(e)=>(e?.innerText||e?.getAttribute?.('aria-label')||e?.getAttribute?.('title')||'').replace(/\\s+/g,' ').trim();` +
+    `const safeClose=/^(?:知道了|我知道了|暂不处理|暂不|以后再说|下次再说|不再提示|跳过|关闭|close|×|✕|✖)$/i;` +
+    `const modals=[...document.querySelectorAll('[role="dialog"],.next-dialog,.next-overlay-inner,.ant-modal,.sell-modal,[class*="guide-modal"],[class*="popup"],[class*="modal-wrap"]')].filter(shown);` +
+    `let closed=0;` +
+    `for(const m of modals){` +
+    `const mt=t(m);if(/安全验证|滑块|短信验证|扫码登录|账号登录|确认删除|确认下架/.test(mt))continue;` +
+    `const closeBtn=m.querySelector('.next-dialog-close,.ant-modal-close,[aria-label="Close"],[aria-label="关闭"],[class*="close-btn"],[class*="modal-close"]');` +
+    `if(closeBtn&&shown(closeBtn)){closeBtn.click();closed++;continue;}` +
+    `const btns=[...m.querySelectorAll('button,a,[role="button"]')].filter(shown);` +
+    `const safeBtn=btns.find(b=>safeClose.test(t(b)));` +
+    `if(safeBtn){safeBtn.click();closed++;}` +
+    `}` +
+    `return closed;`,
 );
 
 /** 尝试点击千牛列表页的「下一页」按钮（SPA 内翻页，避免整页重载）。 */
@@ -136,7 +155,7 @@ type CapturedListItem = {
   editUrl: string;
 };
 
-/** 从千牛/淘宝列表 XHR JSON 中通用提取商品数组与总数。 */
+/** 从千牛/淘宝列表 XHR JSON 中通用提取商品数组与总数（兼容多层嵌套与 Schema 对象字段）。 */
 export function extractTaobaoListFromJson(payload: unknown): {
   items: CapturedListItem[];
   total: number | null;
@@ -145,41 +164,57 @@ export function extractTaobaoListFromJson(payload: unknown): {
   let total: number | null = null;
   const visited = new Set<unknown>();
 
+  const pickText = (v: unknown): string => {
+    if (typeof v === 'string') return v.trim();
+    if (typeof v === 'number') return String(v).trim();
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const o = v as Record<string, unknown>;
+      for (const k of ['text', 'value', 'title', 'content', 'label', 'name', 'url', 'src']) {
+        if (typeof o[k] === 'string' && o[k].trim()) return o[k].trim();
+        if (typeof o[k] === 'number') return String(o[k]).trim();
+      }
+    }
+    return '';
+  };
+
   const walk = (node: unknown, depth: number) => {
-    if (!node || typeof node !== 'object' || depth > 8 || visited.has(node)) return;
+    if (!node || typeof node !== 'object' || depth > 14 || visited.has(node)) return;
     visited.add(node);
     if (Array.isArray(node)) {
       for (const entry of node) {
         if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
           const rec = entry as Record<string, unknown>;
-          const rawId = rec.itemId ?? rec.numIid ?? rec.num_iid ?? rec.goodsId ?? rec.id;
-          const rawTitle = rec.title ?? rec.itemName ?? rec.goodsName ?? rec.name;
-          if (
-            (typeof rawId === 'string' || typeof rawId === 'number') &&
-            /^\d{6,}$/.test(String(rawId)) &&
-            typeof rawTitle === 'string' &&
-            rawTitle.trim().length >= 2
-          ) {
-            const goodsId = String(rawId);
-            const rawPrice =
-              rec.price ?? rec.reservePrice ?? rec.minPrice ?? rec.priceText ?? rec.sellPrice ?? '';
-            const rawImg =
-              rec.picUrl ?? rec.pic_url ?? rec.img ?? rec.itemImg ?? rec.mainImg ?? rec.image ?? '';
-            const rawEdit = rec.editUrl ?? rec.editLink ?? rec.publishUrl ?? '';
-            const editUrl =
-              typeof rawEdit === 'string' && /^https?:\/\//i.test(rawEdit)
-                ? rawEdit
-                : typeof rawEdit === 'string' && rawEdit.startsWith('//')
-                  ? `https:${rawEdit}`
-                  : '';
+          const rawId =
+            rec.itemId ??
+            rec.item_id ??
+            rec.numIid ??
+            rec.num_iid ??
+            rec.goodsId ??
+            rec.auctionId ??
+            rec.id;
+          const idText = pickText(rawId);
+          const titleText = pickText(
+            rec.title ?? rec.itemName ?? rec.goodsName ?? rec.itemTitle ?? rec.name,
+          );
+          if (/^\d{6,}$/.test(idText) && titleText.length >= 2) {
+            const goodsId = idText;
+            const priceText = pickText(
+              rec.price ?? rec.reservePrice ?? rec.minPrice ?? rec.priceText ?? rec.sellPrice ?? '',
+            );
+            const imgText = pickText(
+              rec.picUrl ?? rec.pic_url ?? rec.img ?? rec.itemImg ?? rec.mainImg ?? rec.image ?? '',
+            );
+            const rawEdit = pickText(rec.editUrl ?? rec.editLink ?? rec.publishUrl ?? '');
+            const editUrl = /^https?:\/\//i.test(rawEdit)
+              ? rawEdit
+              : rawEdit.startsWith('//')
+                ? `https:${rawEdit}`
+                : '';
             items.set(goodsId, {
               goodsId,
-              title: rawTitle.trim(),
-              price:
-                typeof rawPrice === 'string' || typeof rawPrice === 'number'
-                  ? String(rawPrice).trim()
-                  : '',
-              thumbnail: typeof rawImg === 'string' ? normalizeTaobaoImageUrl(rawImg) : '',
+              title: titleText,
+              price: priceText,
+              thumbnail: imgText ? normalizeTaobaoImageUrl(imgText) : '',
               editUrl,
             });
           }
@@ -517,9 +552,16 @@ export class TaobaoCollector {
 
       for (let page = 1; page <= 250; page += 1) {
         this.guard();
+        let emptySince = 0;
+        let lastNetPoll = 0;
+        let cachedNet: { items: CapturedListItem[]; total: number | null } = {
+          items: [],
+          total: null,
+        };
         const raw = await this.bridge.wait(
           async () => {
             this.guard();
+            await this.bridge.eval<number>(DISMISS_POPUPS).catch(() => 0);
             const dom = await this.bridge.eval<{
               rows: {
                 goodsId: string;
@@ -532,22 +574,45 @@ export class TaobaoCollector {
               total: number | null;
               pages: number | null;
               hasNext: boolean;
+              empty?: boolean;
               ready: boolean;
             }>(READ_LIST);
-            const sig = (dom?.rows || [])
-              .map((r) => r.goodsId)
-              .slice(0, 5)
-              .join(',');
-            if (dom?.ready && (!previousSig || sig !== previousSig)) return dom;
+            const now = Date.now();
+            // 每 ~1.2 秒同步检查一次 CDP 网络抓包：即使千牛新版改 DOM 或用 iframe，也能直接通过接口拿齐商品。
+            if (now - lastNetPoll >= 1200) {
+              lastNetPoll = now;
+              cachedNet = await this.captureNetworkList();
+            }
+            const domIds = (dom?.rows || []).map((r) => r.goodsId);
+            const netIds = cachedNet.items.map((r) => r.goodsId);
+            const activeIds = domIds.length ? domIds : netIds;
+            const sig = activeIds.slice(0, 5).join(',');
+
+            if (activeIds.length > 0 && (!previousSig || sig !== previousSig)) {
+              return { dom, net: cachedNet };
+            }
+            // 防止 SPA 骨架屏短暂闪现「共 0 条 / 暂无商品」导致误判空店：
+            // 只有空态持续 >= 3.5 秒且 CDP 网络也没抓到商品时，才确认真的为空。
+            if (dom?.empty && activeIds.length === 0) {
+              if (!emptySince) emptySince = now;
+              if (now - emptySince >= 3500) {
+                const finalNet = await this.captureNetworkList();
+                if (finalNet.items.length > 0) return { dom, net: finalNet };
+                return { dom, net: finalNet };
+              }
+            } else {
+              emptySince = 0;
+            }
             return false;
           },
           25000,
           '千牛在售商品列表未加载，请确认浏览器已停留在千牛出售中页面',
         );
 
-        const net = await this.captureNetworkList();
+        const dom = raw.dom;
+        const net = raw.net.items.length ? raw.net : await this.captureNetworkList();
         const netById = new Map(net.items.map((item) => [item.goodsId, item]));
-        const pageTotal = raw.total ?? net.total;
+        const pageTotal = dom.total ?? net.total;
         if (pageTotal !== null) {
           if (total !== null && pageTotal !== total) {
             throw Error('翻页过程中在售商品总数发生变化，请重新读取');
@@ -557,7 +622,7 @@ export class TaobaoCollector {
 
         // 融合 DOM 与 CDP 抓包结果：优先保留列表行真实编辑链接与接口价格/原图。
         const pageIds: string[] = [];
-        for (const row of raw.rows) {
+        for (const row of dom.rows) {
           const fromNet = netById.get(row.goodsId);
           pageIds.push(row.goodsId);
           all.set(row.goodsId, {
@@ -587,16 +652,14 @@ export class TaobaoCollector {
           message: `正在读取第 ${page} 页，已读取 ${all.size} 件在售商品`,
         });
 
-        const pages = total !== null ? Math.ceil(total / PAGE_SIZE) : raw.pages;
+        const pages = total !== null ? Math.ceil(total / PAGE_SIZE) : dom.pages;
         if (total === 0) break;
         if (pages && page >= pages) break;
-        if (!pages && !raw.hasNext) break;
+        if (!pages && !dom.hasNext) break;
         if (all.size > 5000) throw Error('商品数量超过第一版读取范围，请分店铺读取');
 
-        previousSig = raw.rows
-          .map((r) => r.goodsId)
-          .slice(0, 5)
-          .join(',');
+        previousSig = pageIds.slice(0, 5).join(',');
+        await this.bridge.eval<number>(DISMISS_POPUPS).catch(() => 0);
         await this.bridge.call('network', { cmd: 'start' }).catch(() => {});
         const clickedNext = await this.bridge.eval<boolean>(CLICK_NEXT_PAGE).catch(() => false);
         if (!clickedNext) {
@@ -674,6 +737,7 @@ export class TaobaoCollector {
     const domRaw = await this.bridge.wait(
       async () => {
         this.guard();
+        await this.bridge.eval<number>(DISMISS_POPUPS).catch(() => 0);
         const value = await this.bridge.eval<string>(READ_ITEM);
         try {
           const p = JSON.parse(value || '{}');

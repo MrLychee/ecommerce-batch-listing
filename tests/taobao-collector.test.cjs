@@ -95,3 +95,42 @@ test('extractTaobaoItemFromJson 从编辑页接口响应提取主图、详情图
   assert.equal(item.skus[0].code, 'SL-01');
   assert.equal(extractTaobaoItemFromJson(payload, '9999999999'), null);
 });
+
+test('extractTaobaoListFromJson 兼容千牛新版多层嵌套与对象包装字段', () => {
+  const payload = {
+    ret: ['SUCCESS::调用成功'],
+    data: {
+      page: {
+        components: {
+          table: {
+            props: {
+              pagination: { totalCount: '12' },
+              dataSource: [
+                {
+                  item_id: '8881234567',
+                  title: { text: '天猫测试女装连衣裙' },
+                  price: { value: '199.00' },
+                  picUrl: { src: '//img.alicdn.com/i2/dress.jpg_120x120q90_.webp' },
+                  editLink: {
+                    url: '//sell.publish.tmall.com/tmall/itemEdit.htm?itemId=8881234567',
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  };
+  const res = extractTaobaoListFromJson(payload);
+  assert.equal(res.total, 12);
+  assert.equal(res.items.length, 1);
+  assert.equal(res.items[0].goodsId, '8881234567');
+  assert.equal(res.items[0].title, '天猫测试女装连衣裙');
+  assert.equal(res.items[0].price, '199.00');
+  assert.equal(res.items[0].thumbnail, 'https://img.alicdn.com/i2/dress.jpg');
+  assert.equal(
+    res.items[0].editUrl,
+    'https://sell.publish.tmall.com/tmall/itemEdit.htm?itemId=8881234567',
+  );
+});

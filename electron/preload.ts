@@ -73,6 +73,7 @@ const api: DesktopApi = {
   },
   supplement: () => call('products:supplement'),
   saveProducts: (products) => call('products:save', products),
+  removeProducts: (ids) => call('products:remove', ids),
   saveShop: (input) => call('shops:save', input),
   removeShop: (id) => call('shops:remove', id),
   installTemplates: (productId) => call('shops:install-templates', productId),

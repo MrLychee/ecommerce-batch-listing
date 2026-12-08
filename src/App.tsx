@@ -17,6 +17,7 @@ import {
   Search,
   Settings as SettingsIcon,
   Store,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -60,7 +61,7 @@ import { productList } from './product-list';
 import { mergeWorkspace, applyTaskUpdate } from './workspace-state';
 import { TemplateDownload } from './TemplateDownload';
 import { SandboxTest } from './SandboxTest';
-import { Recognition, ShopEditor, ShopManagement, ShopPicker, Status } from './components';
+import { Modal, Recognition, ShopEditor, ShopManagement, ShopPicker, Status } from './components';
 
 type Page = 'products' | 'shops' | 'tasks' | 'collection' | 'settings' | 'sandbox';
 const pages: Record<Page, string> = {
@@ -149,6 +150,9 @@ export default function App() {
   } | null>(null);
   const [shareMode, setShareMode] = useState(false);
   const [shareIds, setShareIds] = useState(new Set<string>());
+  const [deleteTarget, setDeleteTarget] = useState<Product[] | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => {
     if (!window.desktop) return;
@@ -493,6 +497,39 @@ export default function App() {
     } catch (e) {
       if ((e as Error).message.includes('浏览器连接未就绪')) await checkBrowser(true);
       throw e;
+    }
+  };
+  const confirmDeleteProducts = async () => {
+    if (!deleteTarget?.length || deleting) return;
+    const ids = deleteTarget.map((p) => p.id);
+    const idSet = new Set(ids);
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      const ws = await window.desktop.removeProducts(ids);
+      acceptWorkspace(ws);
+      setSelected((cur) => {
+        const next = new Set(cur);
+        ids.forEach((id) => next.delete(id));
+        return next;
+      });
+      setShareIds((cur) => {
+        const next = new Set(cur);
+        ids.forEach((id) => next.delete(id));
+        return next;
+      });
+      if (previewProduct && idSet.has(previewProduct.id)) setPreviewProduct(null);
+      if (platformMenu && idSet.has(platformMenu.product.id)) setPlatformMenu(null);
+      setDeleteTarget(null);
+      setNotice(
+        ids.length === 1
+          ? `已删除商品「${deleteTarget[0].title || deleteTarget[0].code}」`
+          : `已删除 ${ids.length} 件商品资料`,
+      );
+    } catch (e) {
+      setDeleteError((e as Error).message || '删除失败，请重试');
+    } finally {
+      setDeleting(false);
     }
   };
   return (
@@ -1069,6 +1106,18 @@ export default function App() {
                                     >
                                       {exportingId === p.id ? '导出中…' : '导出'}
                                     </button>
+                                    <button
+                                      type="button"
+                                      className="text-button danger-link"
+                                      disabled={deleting || exportingId === p.id}
+                                      title="删除此商品资料"
+                                      onClick={() => {
+                                        setDeleteError('');
+                                        setDeleteTarget([p]);
+                                      }}
+                                    >
+                                      删除
+                                    </button>
                                   </div>
                                 </td>
                               </tr>
@@ -1133,6 +1182,23 @@ export default function App() {
                         }
                       >
                         清空选择
+                      </button>
+                    ) : null}
+                    {!shareMode && selectionCount > 0 ? (
+                      <button
+                        type="button"
+                        className="button batch-danger"
+                        disabled={deleting}
+                        onClick={() => {
+                          const targets = data.products.filter((p) => selected.has(p.id));
+                          if (targets.length) {
+                            setDeleteError('');
+                            setDeleteTarget(targets);
+                          }
+                        }}
+                      >
+                        <Trash2 size={15} strokeWidth={1.75} />
+                        删除所选
                       </button>
                     ) : null}
                     {shareMode ? (
@@ -1459,6 +1525,82 @@ export default function App() {
             );
           })}
         </div>
+      ) : null}
+      {deleteTarget?.length ? (
+        <Modal
+          title={
+            deleteTarget.length === 1 ? '删除商品资料' : `删除 ${deleteTarget.length} 件商品资料`
+          }
+          subtitle="此操作仅移除本机商品库记录，不影响商家后台草稿与历史执行记录"
+          role="alertdialog"
+          busy={deleting}
+          onClose={() => {
+            if (!deleting) {
+              setDeleteTarget(null);
+              setDeleteError('');
+            }
+          }}
+          footer={
+            <>
+              <span className="footer-note">删除后不可撤销，历史执行记录会保留</span>
+              <div className="button-group">
+                <button
+                  type="button"
+                  className="button"
+                  disabled={deleting}
+                  onClick={() => {
+                    setDeleteTarget(null);
+                    setDeleteError('');
+                  }}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="button danger-primary"
+                  disabled={deleting}
+                  onClick={() => void confirmDeleteProducts()}
+                >
+                  <Trash2 size={14} strokeWidth={1.75} />
+                  {deleting ? '正在删除…' : '确认删除'}
+                </button>
+              </div>
+            </>
+          }
+        >
+          <div className="modal-body confirm-delete-body">
+            <div className="confirm-delete-banner">
+              <span className="confirm-delete-icon" aria-hidden="true">
+                <Trash2 size={18} strokeWidth={1.75} />
+              </span>
+              <div>
+                {deleteTarget.length === 1 ? (
+                  <>
+                    <strong>确认删除「{deleteTarget[0].title || '未命名商品'}」？</strong>
+                    <p>
+                      商品编码 <code>{deleteTarget[0].code}</code>（{deleteTarget[0].skus.length}{' '}
+                      个规格）将从本机商品库移除。
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <strong>确认删除所选的 {deleteTarget.length} 件商品资料？</strong>
+                    <p>
+                      包含：
+                      {deleteTarget
+                        .slice(0, 3)
+                        .map((p) => p.title || p.code)
+                        .join('、')}
+                      {deleteTarget.length > 3 ? ` 等 ${deleteTarget.length} 件商品` : ''}
+                      。移除后无法恢复。
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+            {deleteError ? <p className="env-check-error">{deleteError}</p> : null}
+          </div>
+        </Modal>
       ) : null}
     </div>
   );

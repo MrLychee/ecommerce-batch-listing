@@ -65,7 +65,10 @@ async function ensureTab() {
     }
   }
 
-  await bridge('navigate', { url: 'https://fxg.jinritemai.com/ffa/mshop/goods/list', newTab: true });
+  await bridge('navigate', {
+    url: 'https://fxg.jinritemai.com/ffa/mshop/goods/list',
+    newTab: true,
+  });
   await new Promise((r) => setTimeout(r, 3200));
   for (let i = 0; i < 5; i++) {
     if (await probeTab()) return { reused: false, opened: true };
@@ -90,7 +93,10 @@ async function runWithTabRecovery(code) {
       console.warn(`第 ${attempt} 次执行被打断，重试中…（${msg.slice(0, 80)}）`);
       await new Promise((r) => setTimeout(r, 1200 * attempt));
       if (attempt === 3) {
-        await bridge('navigate', { url: 'https://fxg.jinritemai.com/ffa/mshop/goods/list', newTab: true });
+        await bridge('navigate', {
+          url: 'https://fxg.jinritemai.com/ffa/mshop/goods/list',
+          newTab: true,
+        });
         await new Promise((r) => setTimeout(r, 3600));
       } else {
         await ensureTab().catch(() => undefined);
@@ -168,19 +174,43 @@ const COLLECT = String.raw`
   if (tabInfo.reused) console.log('已复用浏览器里登录着的抖店页面（不新开、不重新登录）');
   else console.log('浏览器里没有抖店页面，已新开一个（用的是浏览器现有登录态）');
 
-  const code = COLLECT.replace('__PAGE_SIZE__', String(pageSize)).replace('__TAB__', JSON.stringify(tab));
+  const code = COLLECT.replace('__PAGE_SIZE__', String(pageSize)).replace(
+    '__TAB__',
+    JSON.stringify(tab),
+  );
   const result = await runWithTabRecovery(code);
   if (!result || !Array.isArray(result.products)) throw new Error('页面返回结构异常');
   fs.mkdirSync(OUT, { recursive: true });
   const jsonPath = path.join(OUT, `products-${tab}.json`);
   fs.writeFileSync(jsonPath, JSON.stringify(result, null, 2), 'utf8');
 
-  const header = ['productId', 'title', 'leafId', 'priceCent', 'stock', 'skuCount', 'patternAttr', 'specPreview'];
+  const header = [
+    'productId',
+    'title',
+    'leafId',
+    'priceCent',
+    'stock',
+    'skuCount',
+    'patternAttr',
+    'specPreview',
+  ];
   const lines = [header.join(',')];
   for (const p of result.products) {
-    const specPreview = (p.specs || []).flatMap((s) => s.values).slice(0, 3).join(' / ');
+    const specPreview = (p.specs || [])
+      .flatMap((s) => s.values)
+      .slice(0, 3)
+      .join(' / ');
     lines.push(
-      [p.productId, csv(p.title || p.name), p.leafId ?? '', p.priceCent ?? '', p.stock ?? '', p.skuCount ?? '', csv(p.patternAttr || ''), csv(specPreview)].join(','),
+      [
+        p.productId,
+        csv(p.title || p.name),
+        p.leafId ?? '',
+        p.priceCent ?? '',
+        p.stock ?? '',
+        p.skuCount ?? '',
+        csv(p.patternAttr || ''),
+        csv(specPreview),
+      ].join(','),
     );
   }
   const csvPath = path.join(OUT, `products-${tab}.csv`);
@@ -189,7 +219,8 @@ const COLLECT = String.raw`
   console.log(`采集完成：${result.count} 条（接口 total=${result.totalFromApi}），tab=${tab}`);
   console.log(`  ${jsonPath}`);
   console.log(`  ${csvPath}`);
-  if (result.count !== result.totalFromApi) console.warn('  注意：条数与接口 total 不一致，可能还有分页或部分商品读取失败');
+  if (result.count !== result.totalFromApi)
+    console.warn('  注意：条数与接口 total 不一致，可能还有分页或部分商品读取失败');
 
   if (tabInfo.opened && !process.argv.includes('--keep')) {
     await bridge('close_tab', {}).catch(() => undefined);

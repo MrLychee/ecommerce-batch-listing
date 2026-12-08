@@ -84,7 +84,10 @@ function readLocal(file) {
   for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
-    const parts = line.split('|').map((x) => x.trim()).filter(Boolean);
+    const parts = line
+      .split('|')
+      .map((x) => x.trim())
+      .filter(Boolean);
     const canonical = parts[0];
     const aliases = parts.slice(1);
     rows.push({ canonical, aliases, keys: [canonical, ...aliases].map(normalize).filter(Boolean) });
@@ -110,7 +113,9 @@ function main() {
 
   // ---------- 方向一：本地花纹 → 是否在售 ----------
   const localRows = local.map((item) => {
-    const hits = products.filter((p) => item.keys.some((k) => k && compact(p.searchText).includes(compact(k))));
+    const hits = products.filter((p) =>
+      item.keys.some((k) => k && compact(p.searchText).includes(compact(k))),
+    );
     return {
       pattern: item.canonical,
       aliases: item.aliases.join(' / '),
@@ -156,31 +161,54 @@ function main() {
 
   // ---------- 方向三：在售商品里没有命中任何本地花纹的（人工确认新花纹用） ----------
   const unmatchedProducts = products.filter(
-    (p) => !local.some((item) => item.keys.some((k) => k && compact(p.searchText).includes(compact(k)))),
+    (p) =>
+      !local.some((item) => item.keys.some((k) => k && compact(p.searchText).includes(compact(k)))),
   );
   const unmatchedLines = ['商品ID,标题,类目叶子,SKU数,样例规格'];
   for (const p of unmatchedProducts) {
-    const specPreview = (p.specs || []).flatMap((x) => x.values).slice(0, 3).join(' / ');
-    unmatchedLines.push([p.productId, csv(p.title || p.name), p.leafId ?? '', p.skuCount ?? '', csv(specPreview)].join(','));
+    const specPreview = (p.specs || [])
+      .flatMap((x) => x.values)
+      .slice(0, 3)
+      .join(' / ');
+    unmatchedLines.push(
+      [
+        p.productId,
+        csv(p.title || p.name),
+        p.leafId ?? '',
+        p.skuCount ?? '',
+        csv(specPreview),
+      ].join(','),
+    );
   }
 
   const unmatchedSkuLines = ['商品ID,标题,规格值,猜测花纹'];
   const seenSku = new Set();
   for (const p of products) {
-    const localHit = local.some((item) => item.keys.some((k) => k && compact(p.searchText).includes(compact(k))));
+    const localHit = local.some((item) =>
+      item.keys.some((k) => k && compact(p.searchText).includes(compact(k))),
+    );
     if (localHit) continue;
     for (const s of (p.specs || []).flatMap((x) => x.values)) {
       const key = p.productId + '|' + s;
       if (seenSku.has(key)) continue;
       seenSku.add(key);
-      unmatchedSkuLines.push([p.productId, csv(p.title || p.name), csv(s), csv(stripNoise(s))].join(','));
+      unmatchedSkuLines.push(
+        [p.productId, csv(p.title || p.name), csv(s), csv(stripNoise(s))].join(','),
+      );
     }
   }
 
   fs.mkdirSync(OUT, { recursive: true });
-  fs.writeFileSync(path.join(OUT, 'unmatched-skus.csv'), '\ufeff' + unmatchedSkuLines.join('\r\n'), 'utf8');
-  fs.writeFileSync(path.join(OUT, 'unmatched-products.csv'), '\ufeff' + unmatchedLines.join('\r\n'), 'utf8');
-
+  fs.writeFileSync(
+    path.join(OUT, 'unmatched-skus.csv'),
+    '\ufeff' + unmatchedSkuLines.join('\r\n'),
+    'utf8',
+  );
+  fs.writeFileSync(
+    path.join(OUT, 'unmatched-products.csv'),
+    '\ufeff' + unmatchedLines.join('\r\n'),
+    'utf8',
+  );
 
   // coverage.csv：合并两边
   const covLines = ['花纹,来源,状态,商品数,SKU数,说明'];
@@ -199,16 +227,35 @@ function main() {
   for (const s of shopRows) {
     if (s.matchedLocal.length) continue;
     covLines.push(
-      [csv(s.pattern), '在售', '本地缺', s.productCount, s.skuCount, csv(`样例：${s.samples.join(' / ')}`)].join(','),
+      [
+        csv(s.pattern),
+        '在售',
+        '本地缺',
+        s.productCount,
+        s.skuCount,
+        csv(`样例：${s.samples.join(' / ')}`),
+      ].join(','),
     );
   }
   fs.writeFileSync(path.join(OUT, 'coverage.csv'), '\ufeff' + covLines.join('\r\n'), 'utf8');
 
   const shopLines = ['花纹候选,匹配到的本地花纹,商品数,SKU数,样例商品'];
   for (const s of shopRows) {
-    shopLines.push([csv(s.pattern), csv(s.matchedLocal.join(' / ')), s.productCount, s.skuCount, csv(s.samples.join(' / '))].join(','));
+    shopLines.push(
+      [
+        csv(s.pattern),
+        csv(s.matchedLocal.join(' / ')),
+        s.productCount,
+        s.skuCount,
+        csv(s.samples.join(' / ')),
+      ].join(','),
+    );
   }
-  fs.writeFileSync(path.join(OUT, 'patterns-in-shop.csv'), '\ufeff' + shopLines.join('\r\n'), 'utf8');
+  fs.writeFileSync(
+    path.join(OUT, 'patterns-in-shop.csv'),
+    '\ufeff' + shopLines.join('\r\n'),
+    'utf8',
+  );
 
   const inShop = localRows.filter((r) => r.inShop);
   const notInShop = localRows.filter((r) => !r.inShop);
@@ -228,26 +275,41 @@ function main() {
     `- 在售：**${inShop.length}** 个`,
     `- 未在售：**${notInShop.length}** 个`,
     '',
-    ...(notInShop.length ? ['未在售清单：', ...notInShop.map((r) => `- ${r.pattern}`), ''] : ['（本地表为空或全部在售）', '']),
+    ...(notInShop.length
+      ? ['未在售清单：', ...notInShop.map((r) => `- ${r.pattern}`), '']
+      : ['（本地表为空或全部在售）', '']),
     '## 二、在售花纹 → 本地是否覆盖',
     '',
     `- 本地缺：**${missingLocal.length}** 个`,
     '',
     ...(missingLocal.length
-      ? ['本地缺清单（按 SKU 数排序，前 40 条）：', ...missingLocal.slice(0, 40).map((s) => `- ${s.pattern}（${s.skuCount} SKU / ${s.productCount} 商品）`), '']
+      ? [
+          '本地缺清单（按 SKU 数排序，前 40 条）：',
+          ...missingLocal
+            .slice(0, 40)
+            .map((s) => `- ${s.pattern}（${s.skuCount} SKU / ${s.productCount} 商品）`),
+          '',
+        ]
       : ['（全部命中本地表）', '']),
     '## 三、在售但没有命中任何本地花纹的商品（重点看这里）',
     '',
     `共 **${unmatchedProducts.length}** 个商品/条目，明细见 \`out/unmatched-products.csv\`。这些要么是新花纹，要么是本地表写法对不上。`,
     '',
-    ...unmatchedProducts.slice(0, 20).map((p) => `- ${p.title || p.name}（${p.skuCount ?? 0} SKU）`),
+    ...unmatchedProducts
+      .slice(0, 20)
+      .map((p) => `- ${p.title || p.name}（${p.skuCount ?? 0} SKU）`),
     ...(unmatchedProducts.length > 20 ? [`- …其余 ${unmatchedProducts.length - 20} 条见 CSV`] : []),
     '',
     '## 四、启发式抽出的花纹候选（可能有噪音，仅供人工参考）',
     '',
     '| 花纹候选 | 本地匹配 | 商品数 | SKU 数 |',
     '| --- | --- | ---: | ---: |',
-    ...shopRows.slice(0, 40).map((s) => `| ${s.pattern} | ${s.matchedLocal.join(' / ') || '—'} | ${s.productCount} | ${s.skuCount} |`),
+    ...shopRows
+      .slice(0, 40)
+      .map(
+        (s) =>
+          `| ${s.pattern} | ${s.matchedLocal.join(' / ') || '—'} | ${s.productCount} | ${s.skuCount} |`,
+      ),
     '',
     `共 ${shopRows.length} 个候选，只列前 40 个；更准的清单看 \`out/unmatched-skus.csv\`（未命中本地花纹的每个 SKU 一行）。`,
     '',

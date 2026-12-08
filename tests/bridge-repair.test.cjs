@@ -51,16 +51,31 @@ test('扩展目录：首次建固定路径，内容没变就复用，变了原�
     'create',
   );
   assert.equal(
-    installation.planExtensionExport({ exists: true, recordedHash: 'h1', contentHash: 'h1', complete: true }),
+    installation.planExtensionExport({
+      exists: true,
+      recordedHash: 'h1',
+      contentHash: 'h1',
+      complete: true,
+    }),
     'reuse',
   );
   assert.equal(
-    installation.planExtensionExport({ exists: true, recordedHash: 'h1', contentHash: 'h2', complete: true }),
+    installation.planExtensionExport({
+      exists: true,
+      recordedHash: 'h1',
+      contentHash: 'h2',
+      complete: true,
+    }),
     'refresh',
   );
   // 目录里文件被用户动过（complete=false）绝不能覆盖。
   assert.equal(
-    installation.planExtensionExport({ exists: true, recordedHash: 'h1', contentHash: 'h2', complete: false }),
+    installation.planExtensionExport({
+      exists: true,
+      recordedHash: 'h1',
+      contentHash: 'h2',
+      complete: false,
+    }),
     'sibling',
   );
   // 没有哈希标记 = 不是我们写的，也别覆盖。
@@ -75,24 +90,38 @@ test('守护进程二进制复制到用户数据目录，且按内容哈希分�
   const resources = path.join(root, 'resources');
   const userData = path.join(root, 'userData');
   const name = process.platform === 'win32' ? 'kimi-webbridge.exe' : 'kimi-webbridge';
-  const source = path.join(resources, 'bridge-runtime', `${process.platform}-${process.arch}`, name);
+  const source = path.join(
+    resources,
+    'bridge-runtime',
+    `${process.platform}-${process.arch}`,
+    name,
+  );
   fs.mkdirSync(path.dirname(source), { recursive: true });
   fs.writeFileSync(source, Buffer.from('fake-daemon-bytes'));
 
   const staged = await bridge.stageBridgeRuntime(resources, userData);
-  const expected = crypto.createHash('sha256').update('fake-daemon-bytes').digest('hex').slice(0, 12);
+  const expected = crypto
+    .createHash('sha256')
+    .update('fake-daemon-bytes')
+    .digest('hex')
+    .slice(0, 12);
   assert.equal(staged, path.join(userData, 'bridge', expected));
   assert.deepEqual(
-    fs.readFileSync(path.join(staged, 'bridge-runtime', `${process.platform}-${process.arch}`, name)),
+    fs.readFileSync(
+      path.join(staged, 'bridge-runtime', `${process.platform}-${process.arch}`, name),
+    ),
     fs.readFileSync(source),
   );
 
   // 再跑一次是幂等的，不重写。
-  const before = fs.statSync(path.join(staged, 'bridge-runtime', `${process.platform}-${process.arch}`, name)).mtimeMs;
+  const before = fs.statSync(
+    path.join(staged, 'bridge-runtime', `${process.platform}-${process.arch}`, name),
+  ).mtimeMs;
   const again = await bridge.stageBridgeRuntime(resources, userData);
   assert.equal(again, staged);
   assert.equal(
-    fs.statSync(path.join(again, 'bridge-runtime', `${process.platform}-${process.arch}`, name)).mtimeMs,
+    fs.statSync(path.join(again, 'bridge-runtime', `${process.platform}-${process.arch}`, name))
+      .mtimeMs,
     before,
   );
   fs.rmSync(root, { recursive: true, force: true });
@@ -110,7 +139,12 @@ test('暂存目录只保留两代，避免每次更新多留一个 10MB 二进�
   const resources = path.join(root, 'resources');
   const userData = path.join(root, 'userData');
   const name = process.platform === 'win32' ? 'kimi-webbridge.exe' : 'kimi-webbridge';
-  const source = path.join(resources, 'bridge-runtime', `${process.platform}-${process.arch}`, name);
+  const source = path.join(
+    resources,
+    'bridge-runtime',
+    `${process.platform}-${process.arch}`,
+    name,
+  );
   fs.mkdirSync(path.dirname(source), { recursive: true });
   fs.writeFileSync(source, Buffer.from('current-daemon'));
 
@@ -118,8 +152,13 @@ test('暂存目录只保留两代，避免每次更新多留一个 10MB 二进�
   const old = ['aaaa1111', 'bbbb2222', 'cccc3333'];
   old.forEach((hash, i) => {
     const dir = path.join(rootDir, hash);
-    fs.mkdirSync(path.join(dir, 'bridge-runtime', `${process.platform}-${process.arch}`), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'bridge-runtime', `${process.platform}-${process.arch}`, name), 'old');
+    fs.mkdirSync(path.join(dir, 'bridge-runtime', `${process.platform}-${process.arch}`), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(dir, 'bridge-runtime', `${process.platform}-${process.arch}`, name),
+      'old',
+    );
     const stamp = new Date(Date.now() - (i + 1) * 60_000);
     fs.utimesSync(dir, stamp, stamp);
   });

@@ -390,7 +390,12 @@ export const DOUYIN_PROFILE_DEFAULTS: DouyinProfile = {
     // 7天无理由 = 是 时用的 option_id（本店实测 7-3 = 7天；换店要重探）
     sevenDayOptionId: '7-3',
   },
-  readback: { compareChars: 12, draftStatus: [0], requireDeepFields: [], skuBackfillWaits: [2500, 2500] },
+  readback: {
+    compareChars: 12,
+    draftStatus: [0],
+    requireDeepFields: [],
+    skuBackfillWaits: [2500, 2500],
+  },
   site: {
     createPath: '/ffa/g/create',
     maxSteps: 3,

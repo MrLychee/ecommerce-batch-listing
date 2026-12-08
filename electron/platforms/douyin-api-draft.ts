@@ -3060,9 +3060,8 @@ export class DouyinApiDraft {
         const raw = unwrap(data.sku_detail ?? data.skus);
         return Array.isArray(raw) ? raw : [];
       };
-      const backfillWaits = (Array.isArray(cfg.readback.skuBackfillWaits)
-        ? cfg.readback.skuBackfillWaits
-        : []
+      const backfillWaits = (
+        Array.isArray(cfg.readback.skuBackfillWaits) ? cfg.readback.skuBackfillWaits : []
       )
         .map((ms) => Number(ms))
         .filter((ms) => Number.isFinite(ms) && ms >= 0)

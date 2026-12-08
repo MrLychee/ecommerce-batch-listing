@@ -84,7 +84,10 @@ export function classifyError(error: unknown, t: Task): ExecutionError {
   const stackDetails = stack
     ? {
         errorName: (error as Error)?.name || 'Error',
-        stack: stack.split('\n').slice(0, 8).map((line) => line.trim()),
+        stack: stack
+          .split('\n')
+          .slice(0, 8)
+          .map((line) => line.trim()),
       }
     : undefined;
   if (t.saveAttemptedAt)

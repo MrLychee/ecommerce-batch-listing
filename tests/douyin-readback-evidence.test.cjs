@@ -141,7 +141,10 @@ function fixture(options = {}) {
     ctx,
     run: () => api.readback(task, shop, ctx),
     checks: () => ctx.patches.find((v) => v.backendChecks)?.backendChecks || [],
-    skuCheck: () => (ctx.patches.find((v) => v.backendChecks)?.backendChecks || []).find((c) => c.key === 'sku_detail'),
+    skuCheck: () =>
+      (ctx.patches.find((v) => v.backendChecks)?.backendChecks || []).find(
+        (c) => c.key === 'sku_detail',
+      ),
   };
 }
 

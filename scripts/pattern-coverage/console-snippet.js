@@ -18,9 +18,12 @@
   let total = null;
 
   for (let page = 0; page < 40; page++) {
-    const r = await fetch(`/product/tproduct/list?page=${page}&pageSize=${PAGE_SIZE}&tab=${TAB}&appid=1`, {
-      headers: { accept: 'application/json' },
-    });
+    const r = await fetch(
+      `/product/tproduct/list?page=${page}&pageSize=${PAGE_SIZE}&tab=${TAB}&appid=1`,
+      {
+        headers: { accept: 'application/json' },
+      },
+    );
     if (!r.ok) throw new Error(`列表 HTTP ${r.status}`);
     const j = await r.json();
     const rows = Array.isArray(j.data) ? j.data : [];
@@ -34,7 +37,11 @@
         marketPriceCent: row.market_price ?? null,
         stock: row.stock_num ?? null,
         brandId: row.brand_id ?? null,
-        listCategory: { first: row.first_cid ?? null, second: row.second_cid ?? null, third: row.third_cid ?? null },
+        listCategory: {
+          first: row.first_cid ?? null,
+          second: row.second_cid ?? null,
+          third: row.third_cid ?? null,
+        },
       });
     }
     console.log(`列表第 ${page + 1} 页：${rows.length} 条（累计 ${products.length}/${total}）`);
@@ -72,7 +79,13 @@
     if (i % 10 === 0) console.log(`详情 ${i + 1}/${products.length}`);
   }
 
-  const payload = { collectedAt: new Date().toISOString(), tab: TAB, totalFromApi: total, count: products.length, products };
+  const payload = {
+    collectedAt: new Date().toISOString(),
+    tab: TAB,
+    totalFromApi: total,
+    count: products.length,
+    products,
+  };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

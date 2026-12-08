@@ -145,7 +145,9 @@ export function BrowserSetup({ status, checking, onCheck, onClose }: BrowserSetu
                       const result = await window.desktop.repairBrowserConnection();
                       onCheck();
                       if (result.state !== 'ready')
-                        throw new Error(result.message || '本机服务仍未连上浏览器，请看下面的安装步骤。');
+                        throw new Error(
+                          result.message || '本机服务仍未连上浏览器，请看下面的安装步骤。',
+                        );
                     },
                     '已重启本机服务并重新检测，浏览器已连上。',
                   )

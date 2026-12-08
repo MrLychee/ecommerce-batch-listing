@@ -375,7 +375,8 @@ export class TaskRunner {
    * 只在真的改动了东西时才回写并记一行日志，保持任务记录可追溯。
    */
   private normalizeSnapshot(t: Task): void {
-    const p = t.productSnapshot as unknown as Record<string, unknown>;
+    const p = t.productSnapshot as unknown as Record<string, unknown> | undefined;
+    if (!p || typeof p !== 'object') return;
     const asNames = (value: unknown): string[] =>
       Array.isArray(value)
         ? value.filter((v): v is string => typeof v === 'string' && v.length > 0)

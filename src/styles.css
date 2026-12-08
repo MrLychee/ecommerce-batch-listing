@@ -9316,3 +9316,15 @@ dialog.modal[open],
     max-width: 1520px;
   }
 }
+
+.batch-bar .button.batch-danger {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(252, 165, 165, 0.42);
+  color: #fee2e2;
+}
+
+.batch-bar .button.batch-danger:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.88);
+  border-color: rgba(252, 165, 165, 0.65);
+  color: #ffffff;
+}

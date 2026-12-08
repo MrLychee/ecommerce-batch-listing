@@ -6,7 +6,9 @@ const dist = path.join(__dirname, '..', 'dist-electron', 'electron', 'execution.
 const { ExecutionError, classifyError } = require(dist);
 
 test('未预期异常保留调用栈，方便定位到底是哪一行在按数组迭代', () => {
-  const boom = new TypeError('object is not iterable (cannot read property Symbol(Symbol.iterator))');
+  const boom = new TypeError(
+    'object is not iterable (cannot read property Symbol(Symbol.iterator))',
+  );
   const failure = classifyError(boom, { status: 'running' });
   assert.equal(failure.code, 'platform_changed');
   assert.match(failure.message, /object is not iterable/);
@@ -19,7 +21,10 @@ test('未预期异常保留调用栈，方便定位到底是哪一行在按数�
 
 test('已保存过商品时异常会降级成 save_uncertain，但栈同样保留', () => {
   const boom = new Error('Cannot read properties of undefined');
-  const failure = classifyError(boom, { status: 'running', saveAttemptedAt: new Date().toISOString() });
+  const failure = classifyError(boom, {
+    status: 'running',
+    saveAttemptedAt: new Date().toISOString(),
+  });
   assert.equal(failure.code, 'save_uncertain');
   assert.ok(failure.details && Array.isArray(failure.details.stack));
 });

@@ -246,6 +246,15 @@ export class Store {
   deleteShop(id: string) {
     this.transaction(() => this.db.run('DELETE FROM shops WHERE id=?', [id]));
   }
+  /**
+   * 删除本机商品资料：只删 products 表，不碰执行记录（执行记录自带 productSnapshot）。
+   */
+  deleteProducts(ids: string[]) {
+    if (!ids.length) return;
+    this.transaction(() => {
+      for (const id of ids) this.db.run('DELETE FROM products WHERE id=?', [id]);
+    });
+  }
   /** 记住这家店的到店安装模板：只动这一个字段，账号与绑定都不碰。 */
   bindInstallTemplate(shopId: string, template: { id: string; label: string }): Shop | undefined {
     const shop = this.all<Shop>('shops').find((s) => s.id === shopId);

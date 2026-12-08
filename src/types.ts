@@ -513,6 +513,7 @@ export interface DesktopApi {
   ): Promise<{ products: Product[]; failures: { file: string; reason: string }[] } | null>;
   supplement(): Promise<Asset[] | null>;
   saveProducts(products: Product[]): Promise<Workspace>;
+  removeProducts(ids: string[]): Promise<Workspace>;
   saveShop(input: ShopInput): Promise<Workspace>;
   /** 删除店铺记录：商品资料与执行记录不动。 */
   removeShop(id: string): Promise<Workspace>;

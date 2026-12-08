@@ -102,9 +102,9 @@ async function pruneStagedRuntimes(root: string, keep: string) {
   }
   candidates.sort((a, b) => b.at - a.at);
   for (const stale of candidates.slice(1))
-    await fs.promises.rm(path.join(root, stale.name), { recursive: true, force: true }).catch(
-      () => undefined,
-    );
+    await fs.promises
+      .rm(path.join(root, stale.name), { recursive: true, force: true })
+      .catch(() => undefined);
 }
 
 /** Starting a task may wake the default browser; checking the help panel must remain read-only. */

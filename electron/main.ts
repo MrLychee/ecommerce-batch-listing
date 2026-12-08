@@ -1166,6 +1166,24 @@ else {
         true,
       );
       handler(
+        'products:remove',
+        (rawIds: unknown) =>
+          measureLocal('删除本机商品资料', async () => {
+            guardAgent();
+            const ids = Array.isArray(rawIds)
+              ? [
+                  ...new Set(
+                    rawIds.filter((id): id is string => typeof id === 'string' && id.trim() !== ''),
+                  ),
+                ]
+              : [];
+            if (!ids.length || ids.length > 500) throw Error('请选择 1 至 500 件有效商品');
+            store.deleteProducts(ids);
+            return workspace();
+          }),
+        true,
+      );
+      handler(
         'shops:save',
         async (raw: ShopInput) => {
           guardAgent();

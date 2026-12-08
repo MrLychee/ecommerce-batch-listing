@@ -470,7 +470,8 @@ export function Settings({
                   <span className="settings-license-tag">PolyForm Noncommercial 1.0.0</span>
                 </div>
                 <p className="quiet-note">
-                  本机运行，资料不出电脑 · 个人与非商业用途开源，商用需取得书面授权
+                  本机运行，资料不出电脑 ·
+                  个人与非商业用途开源，商用授权及店铺类目适配可通过开源仓库 Issue 联系
                 </p>
               </div>
               <div className="settings-actions">

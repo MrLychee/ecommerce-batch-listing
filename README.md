@@ -2,12 +2,6 @@
   <img src="docs/assets/listing-cover.webp" width="100%" alt="电商批量上架助手 · 从 Excel 到多店铺商品草稿">
 </p>
 
-**源码公开，经营性使用须事先取得书面商业授权。** 个人经营自己的网店、企业内部批量上架、为客户代运营或代上架都属于经营性使用。公开许可允许的用途见 [PolyForm Noncommercial 1.0.0](LICENSE) 和 [许可声明](NOTICE)。
-
-[申请商业授权](https://github.com/XXm222/ecommerce-batch-listing/issues/new) · [团队版商业使用许可合同（模板）](COMMERCIAL.md)
-
-Required Notice: Copyright (c) 2026 商品运营台项目 (https://github.com/XXm222/ecommerce-batch-listing)
-
 <p align="center">
   <strong>拼多多、淘宝、抖音电商（抖店）已适配　·　京麦待开发</strong>
 </p>
@@ -85,16 +79,6 @@ Required Notice: Copyright (c) 2026 商品运营台项目 (https://github.com/XX
 
 macOS 安装包使用临时签名，尚未公证。[反馈使用问题](https://github.com/XXm222/ecommerce-batch-listing/issues)
 
-## 公开许可与商业授权
-
-在 [公开许可](LICENSE) 允许的范围内，可以使用、修改和分发原版或修改版。分发时须向接收方提供许可全文或许可网址，并原样转交 [NOTICE](NOTICE) 中以 `Required Notice:` 开头的每一行。许可列明的组织用途及法律允许的使用按相应规定处理。第三方组件适用各自的许可。
-
-**团队版按使用软件的电脑台数授权一年。** 仅限获授权企业的员工经营本企业自营店铺。授权覆盖当前版本及授权期内发布的官方新版本，允许企业为自身业务自行微调。原版、修改版和衍生版本适用相同的商用范围。
-
-团队版不含定制开发或修改版维护。不得凭团队授权向关联企业或客户提供软件、为第三方代运营或代上架，也不得对外分发、贴牌、转售、出租、转让或转授权。
-
-[申请商业授权](https://github.com/XXm222/ecommerce-batch-listing/issues/new) 时请说明主体类型、用途和预计使用的电脑台数。提交申请或下载[合同模板](COMMERCIAL.md)不会自动获得授权，具体范围以权利人出具的书面许可为准。
-
 <details>
 <summary><strong>本地开发与检查</strong></summary>
 
@@ -118,3 +102,19 @@ pnpm build
 ```
 
 </details>
+
+## 公开许可与商业授权
+
+**源码公开，经营性使用须事先取得书面商业授权。** 个人经营自己的网店、企业内部批量上架、为客户代运营或代上架都属于经营性使用。公开许可允许的用途见 [PolyForm Noncommercial 1.0.0](LICENSE) 和 [许可声明](NOTICE)。
+
+在 [公开许可](LICENSE) 允许的范围内，可以使用、修改和分发原版或修改版。分发时须向接收方提供许可全文或许可网址，并原样转交 [NOTICE](NOTICE) 中以 `Required Notice:` 开头的每一行。许可列明的组织用途及法律允许的使用按相应规定处理。第三方组件适用各自的许可。
+
+**团队版按使用软件的电脑台数授权一年。** 仅限获授权企业的员工经营本企业自营店铺。授权覆盖当前版本及授权期内发布的官方新版本，允许企业为自身业务自行微调。原版、修改版和衍生版本适用相同的商用范围。
+
+团队版不含定制开发或修改版维护。不得凭团队授权向关联企业或客户提供软件、为第三方代运营或代上架，也不得对外分发、贴牌、转售、出租、转让或转授权。
+
+申请商业授权时请说明主体类型、用途和预计使用的电脑台数。提交申请或下载合同模板不会自动获得授权，具体范围以权利人出具的书面许可为准。
+
+[申请商业授权](https://github.com/XXm222/ecommerce-batch-listing/issues/new) · [团队版商业使用许可合同（模板）](COMMERCIAL.md)
+
+Required Notice: Copyright (c) 2026 商品运营台项目 (https://github.com/XXm222/ecommerce-batch-listing)

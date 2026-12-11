@@ -1,6 +1,6 @@
 import { recordError, writeDiagnostic } from './error-diagnostics';
 
-/** 开源仓库地址：关于页展示用，桌面端不能直接打开外链，走 IPC 交给 shell。 */
+/** 项目仓库地址：关于页展示用，桌面端不能直接打开外链，走 IPC 交给 shell。 */
 const REPOSITORY_URL = 'https://github.com/XXm222/ecommerce-batch-listing';
 
 import { collectEnvironment, shouldAutoCheck } from './env-check';

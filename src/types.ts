@@ -532,7 +532,7 @@ export interface DesktopApi {
   /** 真店建草稿 → 读回 → 删除；会写后台，调用前必须让用户确认。 */
   runDraftLifecycleCheck(shopId: string): Promise<SandboxCheck[]>;
   sandboxReportText(report: SandboxReport): Promise<string>;
-  /** 打开开源仓库（关于页用；桌面端不允许直接跳外链）。 */
+  /** 打开项目仓库（关于页用；桌面端不允许直接跳外链）。 */
   openRepository(): Promise<unknown>;
   /** 首次安装或版本变化后主进程自动自检，不合格时推一次；返回取消监听。 */
   onEnvNotice(listener: (report: EnvCheckReport) => void): () => void;

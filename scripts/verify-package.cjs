@@ -22,7 +22,11 @@ function walk(directory) {
 walk('dist');
 walk('dist-electron');
 walk('resources');
-files.push('LICENSE', 'NOTICE');
+for (const name of ['LICENSE', 'NOTICE', 'COMMERCIAL.md']) {
+  const unpacked = path.join(bundle, 'app.asar.unpacked', name);
+  assert.ok(fs.readFileSync(unpacked).equals(fs.readFileSync(name)), `随包许可文件不一致：${name}`);
+  files.push(name);
+}
 for (const file of files)
   assert.ok(
     asar.extractFile(archive, file.replaceAll(path.sep, '/')).equals(fs.readFileSync(file)),

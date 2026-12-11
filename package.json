@@ -55,7 +55,8 @@
       "resources/**",
       "package.json",
       "LICENSE",
-      "NOTICE"
+      "NOTICE",
+      "COMMERCIAL.md"
     ],
     "mac": {
       "target": "dmg",
@@ -83,6 +84,9 @@
     "asar": true,
     "icon": "resources/icon.png",
     "asarUnpack": [
+      "LICENSE",
+      "NOTICE",
+      "COMMERCIAL.md",
       "dist-electron/**",
       "node_modules/**",
       "resources/**"

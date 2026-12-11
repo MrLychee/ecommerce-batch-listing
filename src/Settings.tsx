@@ -470,8 +470,8 @@ export function Settings({
                   <span className="settings-license-tag">PolyForm Noncommercial 1.0.0</span>
                 </div>
                 <p className="quiet-note">
-                  本机运行，资料不出电脑 ·
-                  个人与非商业用途开源，商用授权及店铺类目适配可通过开源仓库 Issue 联系
+                  本机运行，资料不出电脑 · 源码公开，个人开店和企业经营均须事先取得书面商业授权。
+                  可通过项目仓库的 Issue 申请。
                 </p>
               </div>
               <div className="settings-actions">
@@ -482,7 +482,7 @@ export function Settings({
                   title="github.com/XXm222/ecommerce-batch-listing"
                 >
                   <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
-                  开源仓库
+                  项目仓库
                 </button>
               </div>
             </div>

@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>电商批量上架助手 · 旗舰级 AI 生图、多店并发与 MCP 商品运营台</title>
+    <meta
+      name="description"
+      content="面向多店铺商家与电商团队的本机旗舰商品运营台。打通 AI 生图工作台、比特浏览器免扩展多店并发防重、内置本机 MCP 通道，支持拼多多、淘宝/天猫与抖音电商。"
+    />
+    <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="site-header" id="site-header">
+      <div class="container header-inner">
+        <a href="#top" class="brand" aria-label="电商批量上架助手首页">
+          <span class="brand-mark-wrap">
+            <img src="./assets/icon.svg" alt="" class="brand-icon" width="24" height="24" />
+          </span>
+          <span class="brand-text">
+            <strong>电商批量上架助手</strong>
+            <span class="brand-sub">Goods Workspace</span>
+          </span>
+        </a>
+        <nav class="site-nav" aria-label="主导航">
+          <a href="#capabilities">核心架构</a>
+          <a href="#editions">版本对比</a>
+          <a href="#safety">安全边界</a>
+          <a href="#platforms">平台矩阵</a>
+          <a href="#faq">常见问题</a>
+        </nav>
+        <div class="header-actions">
+          <a
+            href="https://github.com/XXm222/ecommerce-batch-listing"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-nav-ghost"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path
+                d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.18 1.18a11.08 11.08 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"
+              />
+            </svg>
+            <span>GitHub</span>
+          </a>
+          <a href="#download" class="btn btn-nav-cta">免费下载</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- 1. Flagship Dark Obsidian Hero -->
+      <section class="hero-stage">
+        <div class="hero-grid-bg" aria-hidden="true"></div>
+        <div class="hero-spotlight" aria-hidden="true"></div>
+        <div class="container hero-inner">
+          <div class="hero-copy reveal">
+            <div class="hero-kicker">
+              <span class="kicker-dot" aria-hidden="true"></span>
+              <span class="mono">v0.1.71</span>
+              <span class="kicker-sep" aria-hidden="true">|</span>
+              <span>拼多多 · 淘宝 / 天猫 · 抖音电商</span>
+            </div>
+            <h1>
+              一套商品资料，<br />
+              <span class="hero-accent">安全铺满多平台草稿箱</span>
+            </h1>
+            <p class="hero-lead">
+              为多店铺商家与电商运营团队打造的本机旗舰桌面工作台。
+              从实拍图 AI 批量出套图、Excel 资料管理，到比特浏览器免扩展多店并发防重，
+              再到内置 MCP 通道直连外部 AI Agent——全程本机运行，只存草稿，绝不直发。
+            </p>
+            <div class="hero-actions">
+              <a
+                id="hero-download-btn"
+                href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.71/GoodsWorkspace-0.1.71-win-x64.exe"
+                class="btn btn-light btn-lg"
+              >
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span id="hero-download-label">下载 Windows x64 版</span>
+              </a>
+              <a href="#contact" class="btn btn-glass btn-lg">咨询 Pro 商业版与定制适配</a>
+            </div>
+            <div class="hero-metrics">
+              <div class="metric-cell">
+                <strong class="mono">3 大平台</strong>
+                <span>拼多多 · 淘天 · 抖店</span>
+              </div>
+              <div class="metric-cell">
+                <strong class="mono">1–10 店</strong>
+                <span>比特窗口真并发</span>
+              </div>
+              <div class="metric-cell">
+                <strong class="mono">15+ MCP</strong>
+                <span>外部 Agent 全链路</span>
+              </div>
+              <div class="metric-cell">
+                <strong class="mono">100% 本机</strong>
+                <span>数据凭据不出电脑</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-showcase reveal">
+            <div class="bezel-outer">
+              <div class="window-frame">
+                <div class="window-bar" aria-hidden="true">
+                  <span class="window-dots">
+                    <i></i><i></i><i></i>
+                  </span>
+                  <span class="window-title">商品运营台 · Goods Workspace Desktop</span>
+                  <span class="window-pill">本机离线库 · 草稿模式</span>
+                </div>
+                <picture>
+                  <source media="(prefers-reduced-motion: reduce)" srcset="./assets/preview-still.webp" />
+                  <img
+                    src="./assets/listing-preview.webp"
+                    alt="电商批量上架助手桌面端界面：图片排序、规格价格与库存核对"
+                    width="1280"
+                    height="760"
+                    loading="eager"
+                  />
+                </picture>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Capabilities Editorial Bento -->
+      <section id="capabilities" class="section section-light">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="eyebrow">CORE ARCHITECTURE · 核心能力</span>
+            <h2>从实拍素材到多店草稿箱，一条工业级本地流水线</h2>
+            <p>告别零散的作图工具、手工搬表与浏览器扩展维护，全流程在一套桌面工作台内闭环完成。</p>
+          </div>
+
+          <div class="bento-grid">
+            <!-- Card 1: AI Image Studio (Full Width Showcase) -->
+            <article class="bento-card bento-wide reveal">
+              <div class="bento-split">
+                <div class="bento-copy">
+                  <span class="tier-badge tier-pro">PRO · 商业旗舰</span>
+                  <h3>原生 AI 生图工作台</h3>
+                  <p>
+                    拖入 1–5 张商品实拍参考图并输入简短卖点说明，系统自动按拼多多、淘宝/天猫与抖店的图位规范生成电商分镜，
+                    批量出图后由主进程自动完成居中裁切、尺寸校验与主图 <code>&lt;3MB</code> 阶梯压缩，一键入库并唤起多店上架。
+                  </p>
+                  <div class="protocol-list">
+                    <span>OpenAI 兼容</span>
+                    <span>Gemini / Nano Banana</span>
+                    <span>火山即梦 Seedream</span>
+                    <span>通义万相 DashScope</span>
+                  </div>
+                </div>
+                <div class="ui-mockup studio-mockup" aria-label="AI 生图合规规格示意">
+                  <div class="mockup-head">
+                    <span>AI 生图流水线 · 自动合规引擎</span>
+                    <span class="status-dot-ok">100% 通过校验</span>
+                  </div>
+                  <div class="slot-matrix">
+                    <div class="slot-tile">
+                      <span class="slot-ratio mono">1:1</span>
+                      <strong>主图 1–5</strong>
+                      <small class="mono">800×800 · &lt;3MB</small>
+                    </div>
+                    <div class="slot-tile">
+                      <span class="slot-ratio mono">3:4</span>
+                      <strong>淘宝 3:4 主图</strong>
+                      <small class="mono">900×1200 · 自动裁切</small>
+                    </div>
+                    <div class="slot-tile">
+                      <span class="slot-ratio mono">白底</span>
+                      <strong>频道白底图</strong>
+                      <small class="mono">主体居中 · 无文案</small>
+                    </div>
+                    <div class="slot-tile">
+                      <span class="slot-ratio mono">详情</span>
+                      <strong>详情卖点套图</strong>
+                      <small class="mono">750×1000 · 批量直出</small>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <!-- Card 2: BitBrowser Concurrency -->
+            <article class="bento-card reveal">
+              <div class="bento-copy">
+                <span class="tier-badge tier-pro">PRO · 商业旗舰</span>
+                <h3>比特浏览器免扩展多店并发与一键防重</h3>
+                <p>
+                  直连本机比特浏览器 Local API（<code>127.0.0.1:54345</code>），每家店铺绑定独立 Chrome 窗口，
+                  免装扩展即可 1–10 店并发保存草稿；多选店铺时一键启用「差异化防重」，规则仅作用于当次快照，绝不污染商品库原资料。
+                </p>
+              </div>
+              <div class="ui-mockup dispatch-mockup" aria-label="多店并发防重示意">
+                <div class="dispatch-row">
+                  <span class="dispatch-shop"><i class="dot-live"></i> 1 号旗舰店 · 比特 #01</span>
+                  <span class="dispatch-rule mono">原价 · 原首图</span>
+                </div>
+                <div class="dispatch-row">
+                  <span class="dispatch-shop"><i class="dot-live"></i> 2 号专营店 · 比特 #02</span>
+                  <span class="dispatch-rule mono">+10% · 首图轮换 · S2-</span>
+                </div>
+                <div class="dispatch-row">
+                  <span class="dispatch-shop"><i class="dot-live"></i> 3 号企业店 · 比特 #03</span>
+                  <span class="dispatch-rule mono">+15% · 副图重排 · S3-</span>
+                </div>
+              </div>
+            </article>
+
+            <!-- Card 3: Built-in MCP Server -->
+            <article class="bento-card reveal">
+              <div class="bento-copy">
+                <span class="tier-badge">开源版 &amp; Pro</span>
+                <h3>内置本机 MCP 通道，直连外部 AI Agent</h3>
+                <p>
+                  一键启用本机 Streamable HTTP MCP 服务（<code>127.0.0.1:19527/mcp</code>，Bearer 独立密钥鉴权），
+                  让 Claude Desktop、Cursor、OpenClaw 等外部 Agent 用自然语言自主完成「读模板规范 → 整理/生图入库 → 隔离采老品 → 保存草稿箱」。
+                </p>
+              </div>
+              <div class="ui-mockup terminal-mockup" aria-label="MCP 调用链路示意">
+                <div class="terminal-line"><span class="t-dim">$</span> get_template_spec <span class="t-arg">--platform douyin</span></div>
+                <div class="terminal-line"><span class="t-dim">$</span> ai_image_generate_batch <span class="t-arg">--slots 8</span></div>
+                <div class="terminal-line"><span class="t-dim">$</span> save_to_draft <span class="t-arg">--shops 3 --anti-dup</span></div>
+                <div class="terminal-ok">✓ 3 家店铺草稿已保存 · 零直发风险</div>
+              </div>
+            </article>
+
+            <!-- Card 4: Collection & Cross-platform Copy -->
+            <article class="bento-card bento-wide bento-compact reveal">
+              <div class="compact-inner">
+                <div>
+                  <span class="tier-badge">全平台通用能力</span>
+                  <h3>在售商品采集、离线资料库与跨平台一键复制</h3>
+                  <p>
+                    勾选自家店铺在售商品，单件导出含图 Excel、多件打包 ZIP 或一键存入本地资料库；
+                    Pro 版支持在资料库中直接「复制为另一平台资料」，自动保留图片与 SKU、清空原平台店铺绑定并生成防重编码，快速实现一套老品跨平台复用。
+                  </p>
+                </div>
+                <div class="pill-stack">
+                  <span class="soft-pill">千牛 CDP 抓包 + 弹窗自动清理</span>
+                  <span class="soft-pill">跨平台复制独立资料</span>
+                  <span class="soft-pill">单件 / 批量高危确认删除</span>
+                  <span class="soft-pill">1–50 件离线 ZIP 团队分发</span>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Editions Comparison (Light vs Flagship Obsidian Black Card) -->
+      <section id="editions" class="section section-paper">
+        <div class="container">
+          <div class="section-head center reveal">
+            <span class="eyebrow">EDITIONS · 版本与授权</span>
+            <h2>开源基础版免费跑通，Pro 旗舰版赋能多店规模化运营</h2>
+            <p>透明的边界与能力区分：先在本机实测开源版，确认贴合类目后再升级商业授权或定制适配。</p>
+          </div>
+
+          <div class="editions-grid">
+            <article class="edition-card edition-oss reveal">
+              <div class="edition-head">
+                <div>
+                  <span class="edition-label">OPEN SOURCE</span>
+                  <h3>开源基础版</h3>
+                  <p>面向个人学习与非商业实测，GitHub 公开源码</p>
+                </div>
+                <span class="license-pill">PolyForm Noncommercial</span>
+              </div>
+              <ul class="feature-list">
+                <li class="yes">拼多多、淘宝/天猫、抖店 Excel 导入与本机资料库</li>
+                <li class="yes">自家在售商品采集导出（含图 Excel / ZIP / 入库）</li>
+                <li class="yes">单店顺序填写并保存后台草稿箱（扩展连接模式）</li>
+                <li class="yes">内置基础 MCP 通道（15 个资料、采集与发品工具）</li>
+                <li class="no">比特浏览器免扩展 CDP 直连与 1–10 店真并发</li>
+                <li class="no">多店上新差异化调价、主图轮换与一键防重</li>
+                <li class="no">原生 AI 生图工作台与全链路 AI 生图 MCP 工具</li>
+                <li class="no">正式商用书面授权与特定类目 / 店铺专项适配</li>
+              </ul>
+              <div class="edition-foot">
+                <a href="#download" class="btn btn-dark-outline btn-full">免费下载开源版</a>
+              </div>
+            </article>
+
+            <article class="edition-card edition-pro reveal">
+              <div class="pro-sheen" aria-hidden="true"></div>
+              <div class="edition-head">
+                <div>
+                  <span class="edition-label pro-gold">COMMERCIAL PRO</span>
+                  <h3>商业 Pro 旗舰版</h3>
+                  <p>面向自营多店商家、电商运营团队与 AI 自动化上新</p>
+                </div>
+                <span class="license-pill pro-pill">正式书面授权</span>
+              </div>
+              <ul class="feature-list">
+                <li class="yes">包含开源基础版全部能力与持续常规维护更新</li>
+                <li class="yes"><strong>比特浏览器免扩展直连</strong>，每店独立窗口、1–10 店真并发</li>
+                <li class="yes"><strong>多店差异化一键防重</strong>：按店调价、首图轮换、SKU 与标题防重</li>
+                <li class="yes"><strong>原生 AI 生图工作台</strong>：4 套主流生图协议 + 本机自动合规裁切</li>
+                <li class="yes"><strong>全链路 MCP 工具</strong>：外部 Agent 驱动「AI 出图 → 入库 → 多店草稿」</li>
+                <li class="yes">跨平台一键复制独立资料，保留图片与 SKU 快速铺多平台</li>
+                <li class="yes">出具《商业使用授权书》（支持个人自营 / 企业多店 / 内部二次开发）</li>
+                <li class="yes">无二次开发能力的商家，可按实际经营类目提供专项店铺适配</li>
+              </ul>
+              <div class="edition-foot">
+                <a href="#contact" class="btn btn-light btn-full">咨询 Pro 商业授权与专项适配</a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Dark Trust Band: Safety Boundaries -->
+      <section id="safety" class="section section-dark">
+        <div class="container">
+          <div class="section-head dark-head reveal">
+            <span class="eyebrow eyebrow-silver">SAFETY &amp; COMPLIANCE · 安全底线</span>
+            <h2>专为商家合规经营设计，把最终决定权留在自己手里</h2>
+            <p>拒绝黑灰产与激进外挂思路，用克制、可审计的工程边界保护你的店铺资产。</p>
+          </div>
+
+          <div class="safety-grid reveal">
+            <article class="safety-item">
+              <span class="safety-num mono">01</span>
+              <h3>只存草稿，绝不直发</h3>
+              <p>所有自动化任务的终点均为商家后台草稿箱，正式上架前由运营人工核对价格、类目与图文后确认发布。</p>
+            </article>
+            <article class="safety-item">
+              <span class="safety-num mono">02</span>
+              <h3>本机运行，凭据不出电脑</h3>
+              <p>商品库、图片与加密账号凭据全部存于本机系统密钥链（DPAPI / Keychain），不经过任何云端服务器。</p>
+            </article>
+            <article class="safety-item">
+              <span class="safety-num mono">03</span>
+              <h3>仅操作自有已登录店铺</h3>
+              <p>只整理自有 Excel 与自家在售商品，绝不爬取同行商品、不接触买家隐私，也不绕过平台安全验证。</p>
+            </article>
+            <article class="safety-item">
+              <span class="safety-num mono">04</span>
+              <h3>串店硬校验与异常止损</h3>
+              <p>执行前强制核对后台店铺编号与登录身份，遇到切店、字段缺失或类目未授权立即停下并给出明确原因。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Platforms & FAQ -->
+      <section id="platforms" class="section section-light">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="eyebrow">PLATFORM MATRIX · 平台覆盖现状</span>
+            <h2>只对真店跑通的类目宣称可用，透明清晰不画饼</h2>
+          </div>
+
+          <div class="table-card reveal">
+            <table class="platform-table">
+              <thead>
+                <tr>
+                  <th>电商平台</th>
+                  <th>已支持核心能力</th>
+                  <th>当前真店验证现状</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>拼多多</strong></td>
+                  <td>Excel 导入、在售采集导出与入库、单/多规格草稿、文本与下拉类目属性映射</td>
+                  <td>普通商品（含类目属性）已跑通；绑定类目属性的规格模板持续适配中</td>
+                </tr>
+                <tr>
+                  <td><strong>淘宝 / 天猫</strong></td>
+                  <td>千牛登录（含 <code>主账号:子账号</code>）、C 店与天猫发品/采集双通道、3:4 主图与白底图</td>
+                  <td>单规格及双维度多规格常规商品、轮胎等标准类目已验证</td>
+                </tr>
+                <tr>
+                  <td><strong>抖音电商（抖店）</strong></td>
+                  <td>按类目实时导出属性清单、Excel 导入、在售采集、保存回读草稿、同手机号多店绑定</td>
+                  <td>单维度类目（如乘用车轮胎 24 项属性）已真店验证；多维规格矩阵支持按店校准</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="faq" class="section section-paper">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="eyebrow">FAQ · 常见问题</span>
+            <h2>上线与合作前的高频问题解答</h2>
+          </div>
+
+          <div class="faq-list reveal">
+            <details class="faq-item" open>
+              <summary>没有技术团队或二次开发能力，能帮我们适配自己的店铺类目吗？</summary>
+              <p>
+                可以。不同电商平台、不同叶子类目的必填属性和规格结构差异较大。如果不方便自行调整规则，可以通过下方微信或邮箱告知你的经营平台、主力类目与店铺数量，由我们协助完成专项类目与店铺流程适配。
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary>AI 生图工作台需要向软件充值吗？支持哪些生图服务？</summary>
+              <p>
+                软件不抽成、不代扣，采用自填 API Key（BYOK）模式。支持 OpenAI 兼容接口（含中转站）、Google Gemini / Nano Banana、火山引擎方舟即梦 Seedream 与阿里云百炼通义万相，所有密钥均经本机系统密钥链加密保存。
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary>开源版和 Pro 商业版在浏览器连接上有什么区别？</summary>
+              <p>
+                开源版通过 Chrome / Edge 扩展连接日常浏览器，适合单店顺序操作；Pro 商业版默认直连本机比特浏览器（BitBrowser）Local API，免装扩展，每家店铺独立 Chrome 窗口物理隔离，支持 1–10 家店铺同时并发上新。
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary>商业授权怎么办理？支持企业多店、内部二次开发和开票吗？</summary>
+              <p>
+                均支持。按「个人自营店铺」与「企业多店 / 内部源码二次开发」分别出具正式书面《商业使用授权书》；如企业财务报销需要发票，支持提供税务自然人代开电子普票。
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary>覆盖安装新版本会丢失之前保存的商品资料吗？</summary>
+              <p>
+                不会。软件的数据目录与程序安装目录分离，直接下载最新版 Windows（<code>.exe</code>）或 macOS（<code>.dmg</code>）覆盖安装，本机商品库、图片、店铺配置与历史执行记录都会完整保留。
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Download & Contact Flagship Card -->
+      <section id="download" class="section section-light">
+        <div class="container">
+          <div class="cta-grid">
+            <article class="cta-card reveal">
+              <span class="eyebrow">FREE DOWNLOAD · 开源基础版</span>
+              <h2>立即下载 v0.1.71 桌面端</h2>
+              <p>支持 Windows 与 macOS 双平台，先在本机免费跑通流程，再按需升级商业 Pro 版。</p>
+              <div class="download-stack">
+                <a
+                  href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.71/GoodsWorkspace-0.1.71-win-x64.exe"
+                  class="download-row"
+                >
+                  <div>
+                    <strong>Windows x64 安装包</strong>
+                    <span class="mono">GoodsWorkspace-0.1.71-win-x64.exe · 已签名</span>
+                  </div>
+                  <span class="download-action">下载 ↓</span>
+                </a>
+                <a
+                  href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.71/GoodsWorkspace-0.1.71-mac-arm64.dmg"
+                  class="download-row"
+                >
+                  <div>
+                    <strong>macOS (Apple Silicon)</strong>
+                    <span class="mono">GoodsWorkspace-0.1.71-mac-arm64.dmg · M1–M4</span>
+                  </div>
+                  <span class="download-action">下载 ↓</span>
+                </a>
+              </div>
+              <div class="cta-links">
+                <a
+                  href="https://github.com/XXm222/ecommerce-batch-listing/releases/latest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-link"
+                >
+                  查看版本更新说明与 SHA-256 校验值 ↗
+                </a>
+              </div>
+            </article>
+
+            <article id="contact" class="cta-card contact-dark reveal">
+              <span class="eyebrow eyebrow-silver">COMMERCIAL &amp; CUSTOM · 商业合作</span>
+              <h2>咨询 Pro 旗舰授权或店铺定制适配</h2>
+              <p>
+                联系时建议附带：经营平台与主力类目、大概店铺数量、是否需要 AI 生图 / 比特多店并发或源码二次开发。
+              </p>
+              <div class="contact-body">
+                <div class="qr-frame">
+                  <img
+                    src="./assets/contact-wechat.png"
+                    alt="微信扫码联系商业授权与店铺适配"
+                    width="152"
+                    height="152"
+                  />
+                  <span>微信扫码 · 备注「上架助手」</span>
+                </div>
+                <div class="contact-details">
+                  <div class="contact-block">
+                    <span class="contact-label">商务授权邮箱</span>
+                    <div class="email-copy-row">
+                      <code id="contact-email">suhmyh@foxmail.com</code>
+                      <button type="button" id="copy-email-btn" class="btn btn-glass btn-sm">
+                        复制邮箱
+                      </button>
+                    </div>
+                  </div>
+                  <div class="contact-block">
+                    <span class="contact-label">合作方式</span>
+                    <p class="contact-note">
+                      个人自营店铺书面授权 · 企业多店与内部二开授权 · 特定类目与店铺流程专项适配
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img src="./assets/icon.svg" alt="" width="18" height="18" />
+          <span>商品运营台 · 电商批量上架助手</span>
+        </div>
+        <div class="footer-links">
+          <a
+            href="https://github.com/XXm222/ecommerce-batch-listing"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            开源仓库
+          </a>
+          <a
+            href="https://github.com/XXm222/ecommerce-batch-listing/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            版本发布
+          </a>
+          <a
+            href="https://github.com/XXm222/ecommerce-batch-listing/issues"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            问题反馈
+          </a>
+          <span>PolyForm Noncommercial 1.0.0</span>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

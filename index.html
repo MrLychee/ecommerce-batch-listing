@@ -6,7 +6,7 @@
     <title>电商批量上架助手 · 旗舰级 AI 生图、多店并发与 MCP 商品运营台</title>
     <meta
       name="description"
-      content="面向多店铺商家与电商团队的本机旗舰商品运营台。打通 AI 生图工作台、比特浏览器免扩展多店并发防重、内置本机 MCP 通道，支持拼多多、淘宝/天猫与抖音电商。"
+      content="面向多店铺商家与电商团队的本机旗舰商品运营台。支持 AI 批量生图、多店并发保存草稿和一键防重，内置本机 MCP 通道，适用于拼多多、淘宝/天猫与抖音电商。"
     />
     <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
@@ -68,8 +68,8 @@
             </h1>
             <p class="hero-lead">
               为多店铺商家与电商运营团队打造的本机旗舰桌面工作台。
-              从实拍图 AI 批量出套图、Excel 资料管理，到比特浏览器免扩展多店并发防重，
-              再到内置 MCP 通道直连外部 AI Agent——全程本机运行，只存草稿，绝不直发。
+              用 AI 批量生成商品套图，用 Excel 管理资料，按店调整价格和主图，同时为多家店铺保存草稿。
+              也可通过 MCP 接入外部 AI Agent。正式发布由你确认。
             </p>
             <div class="hero-actions">
               <a
@@ -103,7 +103,7 @@
               </div>
               <div class="metric-cell">
                 <strong class="mono">1–10 店</strong>
-                <span>比特窗口真并发</span>
+                <span>同时保存草稿</span>
               </div>
               <div class="metric-cell">
                 <strong class="mono">15+ MCP</strong>
@@ -148,7 +148,7 @@
           <div class="section-head reveal">
             <span class="eyebrow">CORE ARCHITECTURE · 核心能力</span>
             <h2>从实拍素材到多店草稿箱，一条工业级本地流水线</h2>
-            <p>告别零散的作图工具、手工搬表与浏览器扩展维护，全流程在一套桌面工作台内闭环完成。</p>
+            <p>在同一个工作台制作商品图、整理规格和价格，再把草稿保存到各家店铺。</p>
           </div>
 
           <div class="bento-grid">
@@ -200,27 +200,27 @@
               </div>
             </article>
 
-            <!-- Card 2: BitBrowser Concurrency -->
+            <!-- Card 2: Multi-store drafts -->
             <article class="bento-card reveal">
               <div class="bento-copy">
                 <span class="tier-badge tier-pro">PRO · 商业旗舰</span>
-                <h3>比特浏览器免扩展多店并发与一键防重</h3>
+                <h3>多店并发保存草稿与一键防重</h3>
                 <p>
-                  直连本机比特浏览器 Local API（<code>127.0.0.1:54345</code>），每家店铺绑定独立 Chrome 窗口，
-                  免装扩展即可 1–10 店并发保存草稿；多选店铺时一键启用「差异化防重」，规则仅作用于当次快照，绝不污染商品库原资料。
+                  一次勾选最多 10 家店铺，同时保存商品草稿。开启「一键防重」后，可按店调整价格、轮换主图、修改标题和 SKU 编码。
+                  这些调整只用于本次草稿，资料库里的原始商品信息保持不变。
                 </p>
               </div>
               <div class="ui-mockup dispatch-mockup" aria-label="多店并发防重示意">
                 <div class="dispatch-row">
-                  <span class="dispatch-shop"><i class="dot-live"></i> 1 号旗舰店 · 比特 #01</span>
+                  <span class="dispatch-shop"><i class="dot-live"></i> 1 号旗舰店</span>
                   <span class="dispatch-rule mono">原价 · 原首图</span>
                 </div>
                 <div class="dispatch-row">
-                  <span class="dispatch-shop"><i class="dot-live"></i> 2 号专营店 · 比特 #02</span>
+                  <span class="dispatch-shop"><i class="dot-live"></i> 2 号专营店</span>
                   <span class="dispatch-rule mono">+10% · 首图轮换 · S2-</span>
                 </div>
                 <div class="dispatch-row">
-                  <span class="dispatch-shop"><i class="dot-live"></i> 3 号企业店 · 比特 #03</span>
+                  <span class="dispatch-shop"><i class="dot-live"></i> 3 号企业店</span>
                   <span class="dispatch-rule mono">+15% · 副图重排 · S3-</span>
                 </div>
               </div>
@@ -256,7 +256,7 @@
                   </p>
                 </div>
                 <div class="pill-stack">
-                  <span class="soft-pill">千牛 CDP 抓包 + 弹窗自动清理</span>
+                  <span class="soft-pill">千牛在售商品采集</span>
                   <span class="soft-pill">跨平台复制独立资料</span>
                   <span class="soft-pill">单件 / 批量高危确认删除</span>
                   <span class="soft-pill">1–50 件离线 ZIP 团队分发</span>
@@ -289,9 +289,9 @@
               <ul class="feature-list">
                 <li class="yes">拼多多、淘宝/天猫、抖店 Excel 导入与本机资料库</li>
                 <li class="yes">自家在售商品采集导出（含图 Excel / ZIP / 入库）</li>
-                <li class="yes">单店顺序填写并保存后台草稿箱（扩展连接模式）</li>
+                <li class="yes">每次选择一家店铺，按顺序保存商品草稿</li>
                 <li class="yes">内置基础 MCP 通道（15 个资料、采集与发品工具）</li>
-                <li class="no">比特浏览器免扩展 CDP 直连与 1–10 店真并发</li>
+                <li class="no">多家店铺同时保存草稿</li>
                 <li class="no">多店上新差异化调价、主图轮换与一键防重</li>
                 <li class="no">原生 AI 生图工作台与全链路 AI 生图 MCP 工具</li>
                 <li class="no">正式商用书面授权与特定类目 / 店铺专项适配</li>
@@ -313,7 +313,7 @@
               </div>
               <ul class="feature-list">
                 <li class="yes">包含开源基础版全部能力与持续常规维护更新</li>
-                <li class="yes"><strong>比特浏览器免扩展直连</strong>，每店独立窗口、1–10 店真并发</li>
+                <li class="yes"><strong>多店并发</strong>，最多可同时为 10 家店铺保存草稿</li>
                 <li class="yes"><strong>多店差异化一键防重</strong>：按店调价、首图轮换、SKU 与标题防重</li>
                 <li class="yes"><strong>原生 AI 生图工作台</strong>：4 套主流生图协议 + 本机自动合规裁切</li>
                 <li class="yes"><strong>全链路 MCP 工具</strong>：外部 Agent 驱动「AI 出图 → 入库 → 多店草稿」</li>
@@ -423,9 +423,9 @@
               </p>
             </details>
             <details class="faq-item">
-              <summary>开源版和 Pro 商业版在浏览器连接上有什么区别？</summary>
+              <summary>开源版和 Pro 商业版分别能同时给几家店铺保存草稿？</summary>
               <p>
-                开源版通过 Chrome / Edge 扩展连接日常浏览器，适合单店顺序操作；Pro 商业版默认直连本机比特浏览器（BitBrowser）Local API，免装扩展，每家店铺独立 Chrome 窗口物理隔离，支持 1–10 家店铺同时并发上新。
+                开源版每次处理一家店铺，完成后可切换到下一家。Pro 商业版最多可同时为 10 家店铺保存草稿，还能按店设置不同的价格和主图。两个版本都只保存草稿，正式上架前请到各店后台核对并发布。
               </p>
             </details>
             <details class="faq-item">
@@ -490,7 +490,7 @@
               <span class="eyebrow eyebrow-silver">COMMERCIAL &amp; CUSTOM · 商业合作</span>
               <h2>咨询 Pro 旗舰授权或店铺定制适配</h2>
               <p>
-                联系时建议附带：经营平台与主力类目、大概店铺数量、是否需要 AI 生图 / 比特多店并发或源码二次开发。
+                联系时建议附带：经营平台与主力类目、大概店铺数量、是否需要 AI 生图 / 多店并发或源码二次开发。
               </p>
               <div class="contact-body">
                 <div class="qr-frame">

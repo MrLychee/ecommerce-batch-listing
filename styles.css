@@ -1149,38 +1149,38 @@ code,
   font-size: 13px;
 }
 
-.contact-body {
-  display: flex;
-  align-items: flex-start;
-  gap: 22px;
-  margin-top: 8px;
+.contact-body,
+.contact-details {
+  display: grid;
+  gap: 16px;
+}
+
+.qr-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 174px));
+  gap: 14px;
 }
 
 .qr-frame {
-  flex: none;
-  padding: 10px;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 1;
+  border: 6px solid white;
   border-radius: var(--radius-md);
-  background: #ffffff;
-  color: var(--ink);
-  text-align: center;
+  background: white;
+  cursor: zoom-in;
 }
 
 .qr-frame img {
-  border-radius: 6px;
-  margin: 0 auto 6px;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
-.qr-frame span {
-  display: block;
-  font-size: 11.5px;
-  color: var(--ink-3);
-}
-
-.contact-details {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
+/* Keep the original WeChat screenshot available at full size. */
+.qr-frame .qr-screenshot {
+  object-fit: cover;
+  transform: translateY(10.8%) scale(1.7);
 }
 
 .contact-label {
@@ -1320,12 +1320,21 @@ code,
   .safety-grid {
     grid-template-columns: 1fr;
   }
-  .contact-body {
-    flex-direction: column;
-  }
+
 }
 
 @media (max-width: 480px) {
+  .cta-card {
+    min-width: 0;
+    padding: 20px;
+  }
+  .download-row > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .qr-pair {
+    gap: 10px;
+  }
   .container {
     padding: 0 16px;
   }

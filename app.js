@@ -8,7 +8,7 @@
     if (isMac) {
       downloadBtn.setAttribute(
         'href',
-        'https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.1.71/GoodsWorkspace-0.1.71-mac-arm64.dmg',
+        'https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.2.0/GoodsWorkspace-0.2.0-mac-arm64.dmg',
       );
       downloadLabel.textContent = '下载 macOS (Apple Silicon) 版';
     }

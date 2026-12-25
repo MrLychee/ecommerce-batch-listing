@@ -84,7 +84,7 @@ const COPILOT_TOOLS = [
     type: 'function',
     function: {
       name: 'probe_and_adapt_category',
-      description: '连接已登录的拼多多店铺，只读探测目标类目的后台真实必填属性与运费模板，并用 Agent 补齐推荐默认值后缓存，同时生成「导出专属 Excel」按钮。',
+      description: '连接已登录的拼多多或抖店店铺，只读探测目标类目的后台真实必填属性与运费模板，并用 Agent 补齐推荐默认值后缓存，同时生成「导出专属 Excel」按钮。',
       parameters: {
         type: 'object',
         properties: {

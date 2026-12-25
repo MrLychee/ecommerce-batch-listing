@@ -4,7 +4,14 @@ import path from 'node:path';
 import type { BrowserBridge } from '../browser-bridge';
 import type { ExecutionContext } from '../execution';
 import { ExecutionError } from '../execution';
-import type { Product, Shop, Task } from '../../src/types';
+import type { CategoryPropertySpec, Product, Shop, Task } from '../../src/types';
+import type { CategoryAdaptationStore } from '../category-adaptation';
+import {
+  applyCachedCategoryDefaults,
+  findMissingOrInvalidAttributes,
+  mapCategoryAttributesWithAgent,
+  type AttributeMapperModelClient,
+} from '../category-agent-mapper';
 import { DOUYIN_MODEL_DEFAULTS } from './douyin-model-template';
 import {
   DOUYIN_PROFILE_DEFAULTS,
@@ -718,6 +725,50 @@ export function parseDouyinQuantity(raw: unknown, what: string): number {
   return Number(cleaned);
 }
 
+/** 从抖店 getSchema 返回的 category_properties.items 提取统一的类目属性 Schema。 */
+export function extractDouyinCategorySchema(schema: DySchema): CategoryPropertySpec[] {
+  const items = (schema?.model?.category_properties?.items as unknown as DyField[]) || [];
+  const seen = new Set<string>();
+  const out: CategoryPropertySpec[] = [];
+  for (const it of items) {
+    const name = String(it.property_name || it.label || '').trim();
+    if (!name || seen.has(name) || /品牌/.test(name)) continue;
+    seen.add(name);
+    const add = (it.additions || {}) as Record<string, unknown>;
+    const rawRules = (it as Record<string, unknown>).rules;
+    const required = Boolean(
+      it.required ||
+        add.required ||
+        (Array.isArray(rawRules) && rawRules.some((r: any) => r?.required)),
+    );
+    const opts = Array.isArray(it.options)
+      ? Array.from(
+          new Set(
+            it.options
+              .map((o: any) => String(o?.value_name ?? o?.name ?? o?.label ?? '').trim())
+              .filter(Boolean),
+          ),
+        ).slice(0, 80)
+      : [];
+    const uiType = String(add.ui_type || '').toLowerCase();
+    const isMulti = Boolean(it.multiple || add.multiple || /multi|checkbox/.test(uiType));
+    const controlType: CategoryPropertySpec['controlType'] =
+      opts.length === 0 ? 'text' : isMulti ? 'multi' : 'single';
+    out.push({
+      name,
+      required,
+      controlType,
+      options: opts,
+    });
+  }
+  return out.sort((a, b) => Number(b.required) - Number(a.required));
+}
+
+export type DouyinApiDraftDeps = {
+  adaptationStore?: CategoryAdaptationStore;
+  getModelClient?: () => Promise<AttributeMapperModelClient | null>;
+};
+
 export class DouyinApiDraft {
   /** 配置必须按 Shop.id 隔离：同一进程执行不同店铺时绝不复用上一家店的 profile。 */
   private profileCache = new Map<string, { profile: DouyinProfile; sources: string[] }>();
@@ -730,7 +781,51 @@ export class DouyinApiDraft {
     private bridge: BrowserBridge,
     private directory: string,
     private checkIdentity: () => Promise<void>,
+    private deps?: DouyinApiDraftDeps,
   ) {}
+
+  /** 只读探测抖店目标类目的真实属性 Schema 与运费模板（不保存草稿、不写任何店铺数据）。 */
+  async probeCategorySchema(
+    shop: Shop,
+    categoryInput: string,
+  ): Promise<{
+    categoryPath: string;
+    catId: number;
+    properties: CategoryPropertySpec[];
+    freightTemplates: string[];
+  }> {
+    const readonlyContext: ExecutionContext = {
+      guard: () => {},
+      patch: () => {},
+      step: async (_name: string, fn: () => Promise<unknown>) => fn(),
+      log: () => {},
+    } as unknown as ExecutionContext;
+    const pathArr = String(categoryInput || '')
+      .split(/[>/｜|→]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const resolved = await this.resolveCategory(shop, readonlyContext, pathArr);
+    const leaf = resolved.leaf;
+    const schema = await this.schema(shop, readonlyContext, leaf);
+    const properties = extractDouyinCategorySchema(schema);
+    const categoryPath = pathArr.join(' > ') || categoryInput.trim();
+    const freightTemplates: string[] = [];
+    try {
+      const opts = await this.freightOptions(shop, readonlyContext);
+      for (const o of opts || []) {
+        const label = String(o?.label || '').trim();
+        if (label && !freightTemplates.includes(label)) freightTemplates.push(label);
+      }
+    } catch {
+      // 运费模板拉取失败不影响类目属性探测
+    }
+    return {
+      categoryPath,
+      catId: Number(leaf) || 0,
+      properties,
+      freightTemplates,
+    };
+  }
 
   /** 配置：默认值 → <userData>/douyin/profile.json → <userData>/douyin/shops/<id>.json */
   private profile(shop?: Shop): DouyinProfile {
@@ -2202,7 +2297,65 @@ export class DouyinApiDraft {
       `类目能力：叶子 ${leaf}，插件 ${plugin.id}，属性 ${capabilities.attributes.length} 项，安装 ${capabilities.installation}`,
     );
     const derived = plugin.deriveAttributes({ product: p, profile: cfg });
-    p.attributes = { ...derived, ...manual } as unknown as typeof p.attributes;
+    const mergedAttrs: Record<string, string> = { ...derived, ...manual };
+    // 自适应类目属性补齐：先查本地已验证档案（0 Token），缺失必填项再用 Agent 在合法枚举白名单内补齐
+    const dySpecs = extractDouyinCategorySchema(schema);
+    const dyCatPath = categoryPath.join(' > ') || p.category;
+    const toProductForAdapt = (): Product => ({
+      ...p,
+      attributes: Object.entries(mergedAttrs)
+        .filter(([, v]) => Boolean(String(v || '').trim()))
+        .map(([name, value]) => ({ name, value: String(value), required: false })),
+    });
+    const cachedDy = this.deps?.adaptationStore?.find('douyin', shop.id, dyCatPath);
+    if (cachedDy?.defaultValues && Object.keys(cachedDy.defaultValues).length) {
+      const applied = applyCachedCategoryDefaults(
+        toProductForAdapt(),
+        dySpecs,
+        cachedDy.defaultValues,
+      );
+      if (Object.keys(applied.applied).length) {
+        Object.assign(mergedAttrs, applied.applied);
+        context.patch(
+          {},
+          `已从本地类目档案自动补齐抖店必填属性：${Object.keys(applied.applied).join('、')}`,
+        );
+      }
+    }
+    const stillMissingDy = findMissingOrInvalidAttributes(toProductForAdapt(), dySpecs);
+    if (stillMissingDy.length && this.deps?.getModelClient) {
+      try {
+        const client = await this.deps.getModelClient();
+        if (client) {
+          const mapped = await mapCategoryAttributesWithAgent({
+            product: toProductForAdapt(),
+            categoryPath: dyCatPath,
+            missingSpecs: stillMissingDy,
+            modelClient: client,
+          });
+          const mappedKeys = Object.keys(mapped.mappings);
+          if (mappedKeys.length) {
+            Object.assign(mergedAttrs, mapped.mappings);
+            context.patch({}, `Agent 已自动补齐抖店类目必填属性：${mappedKeys.join('、')}`);
+            this.deps.adaptationStore?.upsert({
+              platform: 'douyin',
+              shopId: shop.id,
+              shopName: shop.name,
+              categoryPath: dyCatPath,
+              catId: Number(leaf) || undefined,
+              freightTemplates: p.freight ? [p.freight] : [],
+              shippingDefault: p.shipping || '48小时内发货',
+              properties: dySpecs,
+              defaultValues: mapped.mappings,
+              source: 'agent',
+            });
+          }
+        }
+      } catch {
+        // Agent 补齐失败时不阻断主流程
+      }
+    }
+    p.attributes = mergedAttrs as unknown as typeof p.attributes;
     // 品牌业务 ID 是 schema 约束的一部分；在上传任何素材前先解析，
     // 避免空候选、歧义候选或未授权品牌留下无用的线上上传物。
     this.buildProperties(schema, (p.attributes || {}) as Record<string, string>, cfg, p.brand);

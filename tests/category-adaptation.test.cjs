@@ -12,6 +12,7 @@ const {
   mapCategoryAttributesWithAgent,
 } = require('../dist-electron/electron/category-agent-mapper');
 const { extractPddCategorySchema } = require('../dist-electron/electron/platforms/pdd-api-draft');
+const { extractDouyinCategorySchema } = require('../dist-electron/electron/platforms/douyin-api-draft');
 const { exportCategoryAdaptedTemplate } = require('../dist-electron/electron/workbook-export');
 const { importFiles } = require('../dist-electron/electron/importer');
 
@@ -185,4 +186,59 @@ test('CategoryAdaptationStore 持久化档案并导出 100% 可重新导入的�
     store.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('extractDouyinCategorySchema 正确提取抖店类目必填/单选/多选/文本属性并跳过品牌', () => {
+  const mockDySchema = {
+    model: {
+      category_properties: {
+        items: [
+          {
+            property_id: '1',
+            property_name: '品牌',
+            required: true,
+            options: [{ value_id: 1, value_name: '某品牌' }],
+          },
+          {
+            property_id: '2',
+            property_name: '款式',
+            required: false,
+            options: [{ value_id: 10, value_name: '简约' }],
+          },
+          {
+            property_id: '3',
+            property_name: '材质',
+            required: true,
+            options: [
+              { value_id: 20, value_name: '纯棉' },
+              { value_id: 21, value_name: '涤纶' },
+            ],
+          },
+          {
+            property_id: '4',
+            property_name: '适用季节',
+            required: true,
+            multiple: true,
+            options: [
+              { value_id: 30, value_name: '春季' },
+              { value_id: 31, value_name: '夏季' },
+            ],
+          },
+          {
+            property_id: '5',
+            property_name: '货号',
+            required: true,
+            options: [],
+          },
+        ],
+      },
+    },
+  };
+  const specs = extractDouyinCategorySchema(mockDySchema);
+  assert.equal(specs.some((s) => s.name === '品牌'), false);
+  assert.equal(specs.length, 4);
+  assert.equal(specs[0].required, true);
+  assert.equal(specs[3].name, '款式');
+  assert.equal(specs.find((s) => s.name === '适用季节').controlType, 'multi');
+  assert.equal(specs.find((s) => s.name === '货号').controlType, 'text');
 });

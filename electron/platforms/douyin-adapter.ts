@@ -56,7 +56,7 @@ import {
   type DyCategoryState,
   type DyPageFacts,
 } from './douyin-page-scripts';
-import { DouyinApiDraft } from './douyin-api-draft';
+import { DouyinApiDraft, type DouyinApiDraftDeps } from './douyin-api-draft';
 import { loadDouyinProfile } from './douyin-profile';
 import { writeStoreFields, writeStoreSkus, type SpecDim } from './douyin-store-sku';
 
@@ -109,7 +109,21 @@ export class DouyinAdapter implements PlatformAdapter {
   constructor(
     private readonly userDataDirectory: string,
     private readonly decrypt: (shop: Shop) => Promise<string>,
+    private readonly apiDraftDeps?: DouyinApiDraftDeps,
   ) {}
+
+  async probeCategorySchema(shop: Shop, category: string) {
+    const bridge = await this.open(true, shop);
+    await this.enterShop(bridge, shop);
+    await this.ensureTargetShop(bridge, shop);
+    await this.checkIdentity(bridge, shop);
+    return new DouyinApiDraft(
+      bridge,
+      this.userDataDirectory,
+      () => this.checkIdentity(bridge, shop),
+      this.apiDraftDeps,
+    ).probeCategorySchema(shop, category);
+  }
 
   /** 调试用：主进程 stdout 在 Windows GUI 下抓不到，只能写文件。 */
   private trace(message: string) {
@@ -178,8 +192,11 @@ export class DouyinAdapter implements PlatformAdapter {
       // 多店铺：进来之后如果浏览器还停在别家店，先把页面切到目标店铺再核验。
       await this.ensureTargetShop(bridge, shop);
       await this.checkIdentity(bridge, shop);
-      await new DouyinApiDraft(bridge, this.userDataDirectory, () =>
-        this.checkIdentity(bridge, shop),
+      await new DouyinApiDraft(
+        bridge,
+        this.userDataDirectory,
+        () => this.checkIdentity(bridge, shop),
+        this.apiDraftDeps,
       ).execute(task, shop, context);
       // DouyinApiDraft 只负责保存/读回；任务状态必须在这里收尾，
       // 否则草稿已经存在，界面仍会停在“执行中”。

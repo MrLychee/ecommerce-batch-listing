@@ -128,16 +128,19 @@ export function Settings({
     };
   }, []);
 
-  const pddShops = shops.filter((s) => (s.platform || 'pdd') === 'pdd');
+  const adaptableShops = shops.filter((s) => {
+    const pf = s.platform || 'pdd';
+    return pf === 'pdd' || pf === 'douyin';
+  });
   const selectedAdaptShopId =
-    adaptShopId && pddShops.some((s) => s.id === adaptShopId)
+    adaptShopId && adaptableShops.some((s) => s.id === adaptShopId)
       ? adaptShopId
-      : pddShops[0]?.id || '';
+      : adaptableShops[0]?.id || '';
 
   const handleProbeAndAdaptCategory = async () => {
     if (adaptBusy) return;
     if (!selectedAdaptShopId) {
-      setAdaptError('请先在「店铺管理」添加一个已登录的拼多多店铺');
+      setAdaptError('请先在「店铺管理」添加一个已登录的拼多多或抖店店铺');
       return;
     }
     if (!adaptCategory.trim()) {
@@ -635,7 +638,7 @@ export function Settings({
                     </span>
                   </div>
                   <p className="quiet-note">
-                    自动读取拼多多店铺真实类目必填项与合法选项，Agent 补齐后一键导出该店专属可导入 Excel 素材
+                    自动读取拼多多 / 抖店店铺真实类目必填项与合法选项，Agent 补齐后一键导出该店专属可导入 Excel 素材
                   </p>
                 </div>
                 <div className="settings-actions">
@@ -663,16 +666,16 @@ export function Settings({
                     <select
                       value={selectedAdaptShopId}
                       onChange={(e) => setAdaptShopId(e.target.value)}
-                      disabled={adaptBusy || !pddShops.length}
+                      disabled={adaptBusy || !adaptableShops.length}
                     >
-                      {pddShops.length ? (
-                        pddShops.map((s) => (
+                      {adaptableShops.length ? (
+                        adaptableShops.map((s) => (
                           <option key={s.id} value={s.id}>
-                            {s.name}（拼多多）
+                            {s.name}（{s.platform === 'douyin' ? '抖店' : '拼多多'}）
                           </option>
                         ))
                       ) : (
-                        <option value="">请先添加拼多多店铺</option>
+                        <option value="">请先添加拼多多或抖店店铺</option>
                       )}
                     </select>
                     <input
@@ -692,7 +695,7 @@ export function Settings({
                     <button
                       type="button"
                       className="button primary"
-                      disabled={adaptBusy || !pddShops.length}
+                      disabled={adaptBusy || !adaptableShops.length}
                       onClick={() => void handleProbeAndAdaptCategory()}
                     >
                       {adaptBusy ? (

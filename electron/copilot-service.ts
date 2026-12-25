@@ -1,0 +1,462 @@
+import type { Store } from './store';
+import type { CategoryAdaptationStore } from './category-adaptation';
+import type { ModelMessage, ModelReply } from './model-client';
+import type {
+  CategoryAdaptationProfile,
+  CopilotActionCard,
+  CopilotChatMessage,
+  CopilotChatResponse,
+  CopilotToolLog,
+  PlatformId,
+  Product,
+  Shop,
+  Task,
+} from '../src/types';
+
+export type CopilotModelClient = {
+  modelName?: string;
+  complete: (
+    messages: ModelMessage[],
+    tools?: unknown[],
+    signal?: AbortSignal,
+    options?: { maxTokens?: number },
+  ) => Promise<ModelReply>;
+};
+
+export type CopilotServiceDeps = {
+  store: Store;
+  adaptationStore: CategoryAdaptationStore;
+  getModelClient: () => Promise<CopilotModelClient | null>;
+  probeAndAdaptCategory: (input: {
+    shopId: string;
+    category: string;
+    sampleTitle?: string;
+    useAgent?: boolean;
+  }) => Promise<{
+    profile: CategoryAdaptationProfile;
+    mappedCount: number;
+    unresolved: { name: string; reason: string }[];
+  }>;
+};
+
+const TOOL_LABELS: Record<string, string> = {
+  get_workspace_summary: '查看工作台状态',
+  inspect_failed_task: '排查失败任务详情',
+  list_category_profiles: '查看类目适配档案',
+  probe_and_adapt_category: '探测并适配类目',
+  patch_product_attributes: '补齐本地商品属性',
+  propose_retry_task: '生成重跑存草稿确认卡',
+  prepare_diagnostic_report: '准备脱敏诊断包',
+};
+
+const COPILOT_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'get_workspace_summary',
+      description: '查看当前软件内的店铺列表（脱敏）、商品数量、最近失败任务列表以及已缓存的类目适配档案数量。',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'inspect_failed_task',
+      description: '查看指定失败任务（或不传 taskId 查看最近一条失败任务）的报错码、报错信息、商品类目与已填属性、最近日志。',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: '可选，任务 ID；留空则查最近一条失败任务' },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_category_profiles',
+      description: '列出本地已适配缓存的店铺类目档案，每个档案可导出专属标准 Excel。',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'probe_and_adapt_category',
+      description: '连接已登录的拼多多店铺，只读探测目标类目的后台真实必填属性与运费模板，并用 Agent 补齐推荐默认值后缓存，同时生成「导出专属 Excel」按钮。',
+      parameters: {
+        type: 'object',
+        properties: {
+          shopId: { type: 'string', description: '店铺 ID（可先调用 get_workspace_summary 获取）' },
+          category: { type: 'string', description: '目标类目名称或完整路径，如「男装 > T恤」或「收纳盒」' },
+          sampleTitle: { type: 'string', description: '可选，示例商品标题，用于辅助推断属性默认值' },
+        },
+        required: ['shopId', 'category'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'patch_product_attributes',
+      description: '只修改本地商品资料库中某件商品的属性或类目（不操作线上店铺），常用于补齐缺失的必填类目属性。',
+      parameters: {
+        type: 'object',
+        properties: {
+          productCode: { type: 'string', description: '商品编码（code）' },
+          category: { type: 'string', description: '可选，更新目标类目路径' },
+          freight: { type: 'string', description: '可选，更新运费模板名称' },
+          attributes: {
+            type: 'object',
+            description: '要新增或更新的属性键值对，如 { "面料材质": "棉", "适用季节": "夏季" }',
+            additionalProperties: { type: 'string' },
+          },
+        },
+        required: ['productCode'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'propose_retry_task',
+      description: '为某条失败任务生成「确认重跑存草稿」卡片，供用户点击确认后执行（绝不绕过用户确认直接跑店）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: '失败任务的 ID' },
+        },
+        required: ['taskId'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'prepare_diagnostic_report',
+      description: '遇到底层接口变化、特殊规格绑定等软件暂不支持的问题时，生成「打开脱敏诊断包」卡片供用户预览并一键上报/导出。',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: '可选，关联失败任务 ID' },
+          platform: { type: 'string', enum: ['pdd', 'taobao', 'douyin'], description: '平台标识' },
+          categoryPath: { type: 'string', description: '类目名称或路径' },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+];
+
+const SYSTEM_PROMPT = `你是「电商批量上架助手」的内置 AI 运营副驾驶。你的职责是用简洁、大白话帮助卖家排查存草稿失败原因、探测适配新类目并导出专属 Excel、补齐本地商品缺失属性，或打包脱敏诊断日志。
+
+严格边界：
+1. 你只能通过提供的工具读取脱敏信息与操作本地资料，绝不编造店铺数据或类目选项。
+2. 涉及重跑店铺存草稿、导出文件、上报诊断日志时，通过对应工具生成确认操作卡片，让用户点按钮执行。
+3. 遇到账号掉登录、滑块验证码、平台底层接口变动或特殊规格绑定（unsupported_category_spec）时，明确说明原因并调用 prepare_diagnostic_report 引导用户一键上报/导出脱敏诊断包，绝不强行编造参数。
+4. 回答尽量精炼、分点清晰，直接给出下一步动作。`;
+
+export class CopilotService {
+  constructor(private deps: CopilotServiceDeps) {}
+
+  async chat(input: { messages: CopilotChatMessage[] }): Promise<CopilotChatResponse> {
+    const client = await this.deps.getModelClient();
+    if (!client) {
+      return {
+        reply:
+          '当前还没有配置「Agent 模型」，配置后我就能帮你自动排查失败任务、探测新类目并导出专属 Excel。点击下方按钮去填写接口地址和 API Key（支持免费探测可用模型）。',
+        toolLogs: [],
+        actions: [{ kind: 'open_agent_settings', label: '前往配置 Agent 模型' }],
+      };
+    }
+
+    const userHistory = (input.messages || [])
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim())
+      .slice(-12)
+      .map((m) => ({ role: m.role, content: String(m.content).trim().slice(0, 2000) }));
+
+    if (!userHistory.length) {
+      throw new Error('请输入你想让 AI 助手处理的问题');
+    }
+
+    const conversation: ModelMessage[] = [
+      { role: 'system', content: SYSTEM_PROMPT },
+      ...userHistory,
+    ];
+    const toolLogs: CopilotToolLog[] = [];
+    const actions: CopilotActionCard[] = [];
+    const pushAction = (card: CopilotActionCard) => {
+      const key = JSON.stringify(card);
+      if (!actions.some((a) => JSON.stringify(a) === key)) actions.push(card);
+    };
+
+    const MAX_ROUNDS = 4;
+    for (let round = 0; round < MAX_ROUNDS; round += 1) {
+      const reply = await client.complete(
+        conversation,
+        round < MAX_ROUNDS - 1 ? COPILOT_TOOLS : undefined,
+        undefined,
+        { maxTokens: 1400 },
+      );
+      const msg = reply.message;
+      const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+      if (!calls.length) {
+        return {
+          reply: String(msg.content || '').trim() || '已完成处理，请查看上方工具执行记录。',
+          toolLogs,
+          actions,
+          usedModel: client.modelName,
+        };
+      }
+
+      conversation.push({
+        role: 'assistant',
+        content: msg.content ?? '',
+        tool_calls: calls,
+      });
+
+      for (const call of calls) {
+        const name = call.function?.name || '';
+        const label = TOOL_LABELS[name] || name;
+        let args: Record<string, unknown> = {};
+        try {
+          args = call.function?.arguments ? JSON.parse(call.function.arguments) : {};
+        } catch {
+          args = {};
+        }
+        try {
+          const out = await this.executeTool(name, args, pushAction);
+          toolLogs.push({ name, label, ok: true, summary: out.summary });
+          conversation.push({
+            role: 'tool',
+            tool_call_id: call.id,
+            content: JSON.stringify(out.data),
+          });
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          toolLogs.push({ name, label, ok: false, summary: errMsg.slice(0, 120) });
+          conversation.push({
+            role: 'tool',
+            tool_call_id: call.id,
+            content: JSON.stringify({ error: errMsg }),
+          });
+        }
+      }
+    }
+
+    return {
+      reply: '已完成工具调用，请查看下方可执行操作卡片或继续告诉我你的需求。',
+      toolLogs,
+      actions,
+      usedModel: client.modelName,
+    };
+  }
+
+  private async executeTool(
+    name: string,
+    args: Record<string, unknown>,
+    pushAction: (card: CopilotActionCard) => void,
+  ): Promise<{ summary: string; data: unknown }> {
+    const shops = this.deps.store.all<Shop>('shops');
+    const products = this.deps.store.all<Product>('products');
+    const tasks = this.deps.store.all<Task>('tasks');
+
+    if (name === 'get_workspace_summary') {
+      const failedTasks = tasks
+        .filter(
+          (t) => t.status === 'failed' || t.status === 'awaiting_user' || t.status === 'uncertain',
+        )
+        .slice(-8)
+        .reverse()
+        .map((t) => ({
+          id: t.id,
+          productCode: t.productSnapshot?.code || '',
+          productTitle: String(t.productSnapshot?.title || '').slice(0, 40),
+          category: t.productSnapshot?.category || '',
+          shopName: t.shopSnapshot?.name || '',
+          errorCode: t.error?.code || '',
+          errorMessage: String(t.error?.message || '').slice(0, 120),
+        }));
+      const profiles = this.deps.adaptationStore.list();
+      return {
+        summary: `${shops.length} 个店铺 · ${products.length} 件商品 · ${failedTasks.length} 条失败任务 · ${profiles.length} 个已适配类目`,
+        data: {
+          shops: shops.map((s) => ({
+            id: s.id,
+            name: s.name,
+            platform: s.platform || 'pdd',
+          })),
+          productCount: products.length,
+          recentFailedTasks: failedTasks,
+          adaptedCategoryCount: profiles.length,
+        },
+      };
+    }
+
+    if (name === 'inspect_failed_task') {
+      const targetId = String(args.taskId || '').trim();
+      const task = targetId
+        ? tasks.find((t) => t.id === targetId)
+        : [...tasks]
+            .reverse()
+            .find(
+              (t) =>
+                t.status === 'failed' || t.status === 'awaiting_user' || t.status === 'uncertain',
+            );
+      if (!task) {
+        return { summary: '当前没有找到失败任务', data: { found: false } };
+      }
+      const shop = shops.find((s) => s.id === task.shopId);
+      const needsNewRelease =
+        task.error?.code === 'unsupported_category_spec' ||
+        task.error?.code === 'platform_changed';
+      return {
+        summary: `已读取任务 ${task.productSnapshot?.code || task.id}（${task.error?.code || task.status}）`,
+        data: {
+          found: true,
+          taskId: task.id,
+          status: task.status,
+          platform: shop?.platform || 'pdd',
+          shopId: task.shopId,
+          shopName: task.shopSnapshot?.name || shop?.name || '',
+          productCode: task.productSnapshot?.code || '',
+          productTitle: task.productSnapshot?.title || '',
+          category: task.productSnapshot?.category || '',
+          freight: task.productSnapshot?.freight || '',
+          attributes: (task.productSnapshot?.attributes || []).slice(0, 30),
+          errorCode: task.error?.code || '',
+          errorMessage: task.error?.message || '',
+          needsNewRelease,
+          recentLogs: (task.logs || []).slice(-6).map((l) => l.message),
+        },
+      };
+    }
+
+    if (name === 'list_category_profiles') {
+      const list = this.deps.adaptationStore.list();
+      for (const p of list.slice(0, 3)) {
+        pushAction({
+          kind: 'export_category_excel',
+          label: `导出「${p.categoryPath.split('>').at(-1)?.trim() || p.categoryPath}」专属 Excel`,
+          profileId: p.id,
+          categoryPath: p.categoryPath,
+        });
+      }
+      return {
+        summary: `共 ${list.length} 个已缓存类目档案`,
+        data: list.slice(0, 20).map((p) => ({
+          id: p.id,
+          platform: p.platform,
+          shopName: p.shopName,
+          categoryPath: p.categoryPath,
+          requiredCount: p.properties.filter((x) => x.required).length,
+          totalProps: p.properties.length,
+          freightTemplates: p.freightTemplates,
+          defaultValues: p.defaultValues,
+        })),
+      };
+    }
+
+    if (name === 'probe_and_adapt_category') {
+      const shopId = String(args.shopId || '').trim();
+      const category = String(args.category || '').trim();
+      const sampleTitle = args.sampleTitle ? String(args.sampleTitle).trim() : undefined;
+      const res = await this.deps.probeAndAdaptCategory({
+        shopId,
+        category,
+        sampleTitle,
+        useAgent: true,
+      });
+      pushAction({
+        kind: 'export_category_excel',
+        label: `导出「${res.profile.categoryPath.split('>').at(-1)?.trim() || category}」专属 Excel`,
+        profileId: res.profile.id,
+        categoryPath: res.profile.categoryPath,
+      });
+      return {
+        summary: `已适配「${res.profile.categoryPath}」（必填 ${res.profile.properties.filter((p) => p.required).length} 项，自动补齐 ${res.mappedCount} 项）`,
+        data: {
+          profileId: res.profile.id,
+          categoryPath: res.profile.categoryPath,
+          freightTemplates: res.profile.freightTemplates,
+          requiredProperties: res.profile.properties
+            .filter((p) => p.required)
+            .map((p) => ({ name: p.name, controlType: p.controlType, options: p.options.slice(0, 12) })),
+          mappedDefaults: res.profile.defaultValues,
+          unresolved: res.unresolved,
+        },
+      };
+    }
+
+    if (name === 'patch_product_attributes') {
+      const code = String(args.productCode || '').trim();
+      const prod = products.find((p) => p.code === code || p.id === code);
+      if (!prod) throw new Error(`资料库中找不到商品编码「${code}」`);
+      const next = structuredClone(prod);
+      if (typeof args.category === 'string' && args.category.trim()) {
+        next.category = args.category.trim();
+      }
+      if (typeof args.freight === 'string' && args.freight.trim()) {
+        next.freight = args.freight.trim();
+      }
+      const attrs = args.attributes && typeof args.attributes === 'object' ? (args.attributes as Record<string, unknown>) : {};
+      const list = [...(next.attributes || [])];
+      const updatedKeys: string[] = [];
+      for (const [k, v] of Object.entries(attrs)) {
+        const ck = String(k || '').trim();
+        const cv = String(v || '').trim();
+        if (!ck || !cv) continue;
+        const idx = list.findIndex((a) => a.name.trim() === ck);
+        if (idx >= 0) list[idx] = { ...list[idx], value: cv };
+        else list.push({ name: ck, value: cv, required: true });
+        updatedKeys.push(ck);
+      }
+      next.attributes = list;
+      this.deps.store.saveProducts([next], []);
+      return {
+        summary: `已更新本地商品「${next.code}」${updatedKeys.length ? `属性：${updatedKeys.join('、')}` : '资料'}`,
+        data: { ok: true, code: next.code, category: next.category, freight: next.freight, updatedKeys },
+      };
+    }
+
+    if (name === 'propose_retry_task') {
+      const taskId = String(args.taskId || '').trim();
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task) throw new Error(`找不到任务 ${taskId}`);
+      pushAction({
+        kind: 'retry_task',
+        label: `确认重跑「${task.productSnapshot?.code || task.id}」存草稿`,
+        taskId: task.id,
+        productCode: task.productSnapshot?.code || task.id,
+        shopName: task.shopSnapshot?.name || '',
+      });
+      return {
+        summary: `已生成重跑确认卡：${task.productSnapshot?.code || task.id}`,
+        data: { proposed: true, taskId: task.id },
+      };
+    }
+
+    if (name === 'prepare_diagnostic_report') {
+      const taskId = args.taskId ? String(args.taskId).trim() : undefined;
+      const platform = (args.platform as PlatformId | undefined) || 'pdd';
+      const categoryPath = args.categoryPath ? String(args.categoryPath).trim() : undefined;
+      pushAction({
+        kind: 'open_diagnostic',
+        label: '打开脱敏诊断包（预览 / 上报 / 导出）',
+        ...(taskId ? { taskId } : {}),
+        platform,
+        ...(categoryPath ? { categoryPath } : {}),
+      });
+      return {
+        summary: '已准备好脱敏诊断包入口卡片',
+        data: { ready: true },
+      };
+    }
+
+    throw new Error(`未授权的工具：${name}`);
+  }
+}

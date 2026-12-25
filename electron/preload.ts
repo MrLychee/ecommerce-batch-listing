@@ -143,6 +143,7 @@ const api: DesktopApi = {
   diagnosticBuild: (input) => call('diagnostic:build', input),
   diagnosticExport: (bundle) => call('diagnostic:export', bundle),
   diagnosticUpload: (input) => call('diagnostic:upload', input),
+  copilotChat: (input) => call('copilot:chat', input),
   aiImagePickRefImages: () => call('aiImage:pickRefImages'),
   aiImageImportRefPaths: (files) => {
     const paths = Array.from(files || [])

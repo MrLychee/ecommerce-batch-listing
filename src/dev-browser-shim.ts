@@ -630,6 +630,13 @@ export function installDevBrowserShim(): void {
     }),
     diagnosticExport: async () => ({ canceled: false, filePath: 'diagnostic.json' }),
     diagnosticUpload: async () => ({ ok: true, message: '热更新预览模式已模拟上报' }),
+    copilotChat: async (input) => ({
+      reply: `热更新预览模式收到指令：「${input.messages.at(-1)?.content || ''}」。在桌面端配置 Agent 模型后，我会调用内置安全工具帮你排查失败任务、探测新类目或导出专属标准 Excel。`,
+      toolLogs: [
+        { name: 'get_workspace_summary', label: '查看工作台状态', ok: true, summary: '预览模式' },
+      ],
+      actions: [{ kind: 'open_agent_settings', label: '配置 Agent 模型' }],
+    }),
     aiImagePickRefImages: async () => {
       const asset: Asset = {
         id: `dev-ref-${Date.now()}`,

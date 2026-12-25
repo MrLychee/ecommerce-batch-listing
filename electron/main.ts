@@ -66,6 +66,7 @@ import {
 } from './workbook-export';
 import { CategoryAdaptationStore } from './category-adaptation';
 import { mapCategoryAttributesWithAgent } from './category-agent-mapper';
+import { CopilotService } from './copilot-service';
 import {
   buildSanitizedDiagnosticBundle,
   DIAGNOSTIC_UPLOAD_SETTING_ID,
@@ -88,6 +89,7 @@ import type {
   AiImageGenerateSlotRequest,
   AiImagePlanRequest,
   Asset,
+  CopilotChatMessage,
   DiagnosticBundle,
   ImageProviderPresetInput,
   PlatformId,
@@ -1689,68 +1691,94 @@ else {
         (id: string) => categoryAdaptation.remove(String(id || '')),
         true,
       );
-      handler(
-        'category:probeAndAdapt',
-        async (input: {
-          shopId: string;
-          category: string;
-          sampleTitle?: string;
-          useAgent?: boolean;
-        }) => {
-          const shop = store.all<Shop>('shops').find((s) => s.id === String(input?.shopId || ''));
-          if (!shop) throw new Error('请选择一个已配置的店铺');
-          const catText = String(input?.category || '').trim();
-          if (!catText) throw new Error('请填写要适配的目标类目名称或路径');
-          const runtime = platforms.forShop(shop);
-          if (!runtime.probeCategorySchema) {
-            throw new Error(`当前平台（${platformMeta(shop.platform).label}）暂未开放一键类目探测，后续版本补齐`);
+      const probeAndAdaptCategory = async (input: {
+        shopId: string;
+        category: string;
+        sampleTitle?: string;
+        useAgent?: boolean;
+      }) => {
+        const shop = store.all<Shop>('shops').find((s) => s.id === String(input?.shopId || ''));
+        if (!shop) throw new Error('请选择一个已配置的店铺');
+        const catText = String(input?.category || '').trim();
+        if (!catText) throw new Error('请填写要适配的目标类目名称或路径');
+        const runtime = platforms.forShop(shop);
+        if (!runtime.probeCategorySchema) {
+          throw new Error(
+            `当前平台（${platformMeta(shop.platform).label}）暂未开放一键类目探测，后续版本补齐`,
+          );
+        }
+        const probed = await runtime.probeCategorySchema(shop, catText);
+        let defaultValues: Record<string, string> = {};
+        let unresolved: { name: string; reason: string }[] = [];
+        let source: 'probe' | 'agent' = 'probe';
+        if (input?.useAgent !== false && probed.properties.some((p) => p.required)) {
+          const client = await getAgentModelClient();
+          if (client) {
+            const requiredSpecs = probed.properties.filter((p) => p.required);
+            const mapped = await mapCategoryAttributesWithAgent({
+              product: {
+                title: String(input?.sampleTitle || probed.categoryPath).trim(),
+                category: probed.categoryPath,
+                brand: '无品牌',
+                material: '',
+                audience: '',
+                foldable: '',
+                skus: [{ spec: '默认规格', group: '99', single: '119', stock: '100' }],
+                attributes: [],
+              },
+              categoryPath: probed.categoryPath,
+              missingSpecs: requiredSpecs,
+              modelClient: client,
+            });
+            defaultValues = mapped.mappings;
+            unresolved = mapped.unresolved;
+            if (Object.keys(defaultValues).length) source = 'agent';
           }
-          const probed = await runtime.probeCategorySchema(shop, catText);
-          let defaultValues: Record<string, string> = {};
-          let unresolved: { name: string; reason: string }[] = [];
-          let source: 'probe' | 'agent' = 'probe';
-          if (input?.useAgent !== false && probed.properties.some((p) => p.required)) {
-            const client = await getAgentModelClient();
-            if (client) {
-              const requiredSpecs = probed.properties.filter((p) => p.required);
-              const mapped = await mapCategoryAttributesWithAgent({
-                product: {
-                  title: String(input?.sampleTitle || probed.categoryPath).trim(),
-                  category: probed.categoryPath,
-                  brand: '无品牌',
-                  material: '',
-                  audience: '',
-                  foldable: '',
-                  skus: [{ spec: '默认规格', group: '99', single: '119', stock: '100' }],
-                  attributes: [],
-                },
-                categoryPath: probed.categoryPath,
-                missingSpecs: requiredSpecs,
-                modelClient: client,
-              });
-              defaultValues = mapped.mappings;
-              unresolved = mapped.unresolved;
-              if (Object.keys(defaultValues).length) source = 'agent';
-            }
-          }
-          const profile = categoryAdaptation.upsert({
-            platform: normalizePlatform(shop.platform),
-            shopId: shop.id,
-            shopName: shop.name,
-            categoryPath: probed.categoryPath,
-            catId: probed.catId,
-            freightTemplates: probed.freightTemplates,
-            shippingDefault: '48小时内发货',
-            properties: probed.properties,
-            defaultValues,
-            source,
+        }
+        const profile = categoryAdaptation.upsert({
+          platform: normalizePlatform(shop.platform),
+          shopId: shop.id,
+          shopName: shop.name,
+          categoryPath: probed.categoryPath,
+          catId: probed.catId,
+          freightTemplates: probed.freightTemplates,
+          shippingDefault: '48小时内发货',
+          properties: probed.properties,
+          defaultValues,
+          source,
+        });
+        return {
+          profile,
+          mappedCount: Object.keys(defaultValues).length,
+          unresolved,
+        };
+      };
+      const copilotService = new CopilotService({
+        store,
+        adaptationStore: categoryAdaptation,
+        getModelClient: async () => {
+          const row = store.setting<{ baseUrl?: string; model?: string }>('agent');
+          if (!row?.value?.baseUrl || !row?.value?.model || !row.secret) return null;
+          const apiKey = await decryptSettingSecret(row.secret);
+          const client = new ModelClient({
+            baseUrl: row.value.baseUrl,
+            model: row.value.model,
+            apiKey,
           });
           return {
-            profile,
-            mappedCount: Object.keys(defaultValues).length,
-            unresolved,
+            modelName: row.value.model,
+            complete: (m, t, s, o) => client.complete(m, t, s, o),
           };
         },
+        probeAndAdaptCategory,
+      });
+      handler(
+        'category:probeAndAdapt',
+        (input: { shopId: string; category: string; sampleTitle?: string; useAgent?: boolean }) =>
+          probeAndAdaptCategory(input),
+      );
+      handler('copilot:chat', (input: { messages: CopilotChatMessage[] }) =>
+        copilotService.chat(input),
       );
       handler('category:exportTemplate', async (profileId: string) => {
         const profile = categoryAdaptation.list().find((p) => p.id === String(profileId || ''));

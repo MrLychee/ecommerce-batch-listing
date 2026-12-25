@@ -38,6 +38,7 @@ import { TaskRecords } from './TaskRecords';
 import { TaskProgress } from './TaskProgress';
 import { batchProgress, taskIsHistory } from './task-progress';
 import { AgentSettings } from './AgentSettings';
+import { AiCopilotDrawer } from './AiCopilotDrawer';
 import { DiagnosticReportModal } from './DiagnosticReportModal';
 import { AiImageProviderModal } from './AiImageProviderModal';
 import { AiImageStudio } from './AiImageStudio';
@@ -120,6 +121,7 @@ export default function App() {
   const [browserSetup, setBrowserSetup] = useState(false);
   const [checkingBrowser, setCheckingBrowser] = useState(false);
   const [agentSettings, setAgentSettings] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const [diagnosticCtx, setDiagnosticCtx] = useState<{
     taskId?: string;
     platform?: PlatformId;
@@ -750,10 +752,21 @@ export default function App() {
               <strong>{pages[page]}</strong>
             )}
           </span>
-          <span className="draft-mode">
-            <Archive size={14} strokeWidth={1.75} />
-            草稿模式
-          </span>
+          <div className="topbar-right">
+            <button
+              type="button"
+              className={`topbar-copilot-btn ${copilotOpen ? 'active' : ''}`}
+              onClick={() => setCopilotOpen((v) => !v)}
+              title="打开 AI 运营助手（排障 / 类目适配 / 导出专属模板）"
+            >
+              <Sparkles size={14} strokeWidth={1.75} />
+              AI 助手
+            </button>
+            <span className="draft-mode">
+              <Archive size={14} strokeWidth={1.75} />
+              草稿模式
+            </span>
+          </div>
         </header>
         <main
           onDragOver={(e) => {
@@ -1458,6 +1471,18 @@ export default function App() {
         />
       ) : null}
       {agentSettings ? <AgentSettings onClose={() => setAgentSettings(false)} /> : null}
+      <AiCopilotDrawer
+        open={copilotOpen}
+        onClose={() => setCopilotOpen(false)}
+        onOpenAgentSettings={() => setAgentSettings(true)}
+        onOpenDiagnostic={(ctx) => setDiagnosticCtx(ctx)}
+        onRetryTask={async (taskId) => {
+          const next = await window.desktop.restartTask(taskId);
+          setData(next);
+          setPage('tasks');
+        }}
+        onNotice={setNotice}
+      />
       {diagnosticCtx ? (
         <DiagnosticReportModal
           taskId={diagnosticCtx.taskId}

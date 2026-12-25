@@ -603,6 +603,51 @@ export type DiagnosticUploadConfig = {
   updatedAt?: string;
 };
 
+export type CopilotChatMessage = {
+  role: 'user' | 'assistant';
+  content: string;
+};
+
+export type CopilotToolLog = {
+  name: string;
+  label: string;
+  ok: boolean;
+  summary: string;
+};
+
+export type CopilotActionCard =
+  | {
+      kind: 'export_category_excel';
+      label: string;
+      profileId: string;
+      categoryPath: string;
+    }
+  | {
+      kind: 'open_diagnostic';
+      label: string;
+      taskId?: string;
+      platform?: PlatformId;
+      categoryPath?: string;
+    }
+  | {
+      kind: 'retry_task';
+      label: string;
+      taskId: string;
+      productCode: string;
+      shopName: string;
+    }
+  | {
+      kind: 'open_agent_settings';
+      label: string;
+    };
+
+export type CopilotChatResponse = {
+  reply: string;
+  toolLogs: CopilotToolLog[];
+  actions: CopilotActionCard[];
+  usedModel?: string;
+};
+
 export interface DesktopApi {
   collectionState(): Promise<CollectionState>;
   collectShop(shopId: string): Promise<CollectionState>;
@@ -773,6 +818,7 @@ export interface DesktopApi {
     bundle: DiagnosticBundle;
     endpointUrl?: string;
   }): Promise<DiagnosticUploadResult>;
+  copilotChat(input: { messages: CopilotChatMessage[] }): Promise<CopilotChatResponse>;
   aiImagePickRefImages(): Promise<Asset[] | null>;
   aiImageImportRefPaths(files: File[]): Promise<Asset[]>;
   aiImagePickLocalResult(): Promise<Asset | null>;

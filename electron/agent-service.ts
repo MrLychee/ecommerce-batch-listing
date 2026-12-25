@@ -391,6 +391,7 @@ export class AgentService {
       model: '',
       keySaved: false,
       ...c,
+      autoAdaptNewCategory: c?.autoAdaptNewCategory ?? true,
       autoDiagnose: c?.autoDiagnose ?? true,
       autoReadPage: c?.autoReadPage ?? true,
       autoRecover: c?.autoRecover ?? true,
@@ -430,15 +431,21 @@ export class AgentService {
     let secret = !input.clearKey && old?.value.baseUrl === c.baseUrl ? old.secret : '';
     if (c.apiKey) secret = await this.encrypt(c.apiKey);
     // Saving an incomplete key is permitted for explicit removal; diagnostics still require a key.
-    for (const key of ['autoDiagnose', 'autoReadPage', 'autoRecover'] as const)
+    for (const key of [
+      'autoAdaptNewCategory',
+      'autoDiagnose',
+      'autoReadPage',
+      'autoRecover',
+    ] as const)
       if (input[key] !== undefined && typeof input[key] !== 'boolean')
-        throw new Error('Agent 异常处理设置不正确');
+        throw new Error('Agent 配置项格式不正确');
     const current = this.config();
     const value: AgentConfig = {
       baseUrl: c.baseUrl,
       model: c.model,
       keySaved: !!secret,
       updatedAt: new Date().toISOString(),
+      autoAdaptNewCategory: input.autoAdaptNewCategory ?? current.autoAdaptNewCategory,
       autoDiagnose: input.autoDiagnose ?? current.autoDiagnose,
       autoReadPage: input.autoReadPage ?? current.autoReadPage,
       autoRecover: input.autoRecover ?? current.autoRecover,

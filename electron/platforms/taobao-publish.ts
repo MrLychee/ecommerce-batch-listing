@@ -17,6 +17,11 @@ import path from 'node:path';
 import { BrowserBridge, delay } from '../browser-bridge';
 import { ExecutionError, type ExecutionContext } from '../execution';
 import type { Product, Shop, Task, TaskStep } from '../../src/types';
+import {
+  type CategoryAttributeAgent,
+  computeSchemaHash,
+  schemaFieldsFromTaobao,
+} from '../category-attribute-agent';
 
 // ─────────────────────────── 常量 ───────────────────────────
 
@@ -524,6 +529,8 @@ export type TaobaoPublishDeps = {
   guard(): void;
   /** 只上报后端检查结果，不抛错；由流程自己决定哪些问题必须中断。 */
   check(key: string, status: 'passed' | 'failed' | 'not_applicable', message: string): void;
+  /** 可选：仅在首次遇到新类目或属性变化时介入的类目属性 Agent。 */
+  categoryAgent?: CategoryAttributeAgent;
 };
 
 /** 每个阶段名对应的 TaskStep，用于进度展示。 */
@@ -541,6 +548,16 @@ const STAGES: Record<string, TaskStep> = {
   提交保存草稿: 'save',
   读回草稿: 'draft_list',
 };
+
+/** 为淘宝类目规则生成稳定的缓存键：未填类目路径时用页面属性结构指纹隔离，避免不同类目共用 unknown 污染。 */
+export function resolveTaobaoCategoryKey(category: string | undefined, schemaHash: string): string {
+  const leaf = (category || '')
+    .split(/\s*>\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .pop();
+  return leaf || `schema:${schemaHash}`;
+}
 
 export class TaobaoPublish {
   constructor(private deps: TaobaoPublishDeps) {}
@@ -994,18 +1011,47 @@ export class TaobaoPublish {
     );
 
     // 6) 类目属性：逐个按「属性名」在页面上找同名字段，再按选项选值。
-    //    类目里没有该选项的值（例如「防水布」在足浴桶类目不存在）就跳过并上报，不猜值。
+    //    遇到未适配新类目时，按需由 CategoryAttributeAgent 生成本地规则并缓存。
+    let taobaoCategoryKey = '';
     await this.deps.step(
       '填写类目属性',
       async () => {
+        const fields = await this.bridge.eval<{ id: string; label: string; value: string }[]>(
+          TB_CATEGORY_ATTRIBUTE_FIELDS,
+        );
         const wanted = taobaoAttributePlan(product);
+        if (this.deps.categoryAgent && fields.length) {
+          const schemaFields = schemaFieldsFromTaobao(fields);
+          taobaoCategoryKey = resolveTaobaoCategoryKey(
+            product.category,
+            computeSchemaHash(schemaFields),
+          );
+          const adapted = await this.deps.categoryAgent.resolveForCategory({
+            platform: 'taobao',
+            categoryKey: taobaoCategoryKey,
+            categoryPath: product.category || taobaoCategoryKey,
+            schemaFields,
+            product,
+            log: (message) => this.deps.patch({}, message),
+          });
+          const normalizeName = (value: string) => (value || '').replace(/[\s*＊()（）【】]/g, '');
+          for (const [name, value] of Object.entries(adapted.attributes)) {
+            if (!value) continue;
+            const existing = wanted.find((w) => normalizeName(w.name) === normalizeName(name));
+            if (existing) {
+              if (existing.value !== value) {
+                existing.aliases = [...new Set([existing.value, ...(existing.aliases || [])])];
+                existing.value = value;
+              }
+            } else if (fields.some((f) => normalizeName(f.label) === normalizeName(name))) {
+              wanted.push({ name, value });
+            }
+          }
+        }
         if (!wanted.length) {
           this.check('attributes', 'not_applicable', '商品资料未提供类目属性');
           return;
         }
-        const fields = await this.bridge.eval<{ id: string; label: string; value: string }[]>(
-          TB_CATEGORY_ATTRIBUTE_FIELDS,
-        );
         const filled: string[] = [];
         const missingField: string[] = [];
         const missingOption: string[] = [];
@@ -1308,6 +1354,7 @@ export class TaobaoPublish {
           '提交后未进入成功页',
         );
         this.deps.patch({ goodsId: saved.id, formUrl: saved.url, phase: '已保存草稿' });
+        if (taobaoCategoryKey) this.deps.categoryAgent?.markVerified('taobao', taobaoCategoryKey);
         return { goodsId: saved.id, url: saved.url };
       },
       STAGES['提交保存草稿'],

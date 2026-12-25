@@ -33,6 +33,7 @@ import { templateShopProblem } from './pdd-template-guard';
 import { PDD_DISCOUNT_STATE, type DiscountPageFacts } from './pdd-discount';
 import { BrowserBridge, flatten } from '../browser-bridge';
 import { PddApiDraft, PDD_TEMPLATE_OPTIONS, apiCategory } from './pdd-api-draft';
+import type { CategoryAttributeAgent } from '../category-attribute-agent';
 import { ExecutionError, type ExecutionContext } from '../execution';
 import type { Product, Shop, Task, TaskStep, BackendCheck, ShopLoginEvent } from '../../src/types';
 import type { LoginPageFacts, PageFacts, PageRecovery, RecoveryResult } from '../agent-service';
@@ -199,6 +200,7 @@ export class PddAdapter {
   constructor(
     private directory: string,
     private decrypt: (shop: Shop) => Promise<string>,
+    private categoryAgent?: CategoryAttributeAgent,
   ) {}
   async inspectDiagnosis(t: Task, shop: Shop): Promise<PageFacts> {
     if (
@@ -809,11 +811,12 @@ export class PddAdapter {
     }
     if (t.executionMode === 'pdd_api') {
       try {
-        await new PddApiDraft(this.bridge, this.directory, () => this.checkIdentity(shop)).execute(
-          t,
-          shop,
-          context,
-        );
+        await new PddApiDraft(
+          this.bridge,
+          this.directory,
+          () => this.checkIdentity(shop),
+          this.categoryAgent,
+        ).execute(t, shop, context);
         return;
       } catch (error) {
         if (

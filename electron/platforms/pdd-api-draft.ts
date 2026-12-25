@@ -7,6 +7,12 @@ import { isRecord, pddCategoryLeaf, pddCategorySegments } from './pdd-page-scrip
 import { PDD_ANCHOR_READ, PDD_LOGIN_MATCH } from './pdd-identity';
 import type { Product, Shop, Task, BackendCheck } from '../../src/types';
 import { rimDiameterLabel } from '../../src/pdd-rim';
+import {
+  type CategoryAttributeAgent,
+  type CategoryRecipe,
+  applyCategoryRecipe,
+  schemaFieldsFromPdd,
+} from '../category-attribute-agent';
 
 type Row = Record<string, unknown>;
 type Category = { id: number; ids: number[]; cats: { cat_id: number; cat_name: string }[] };
@@ -1475,11 +1481,65 @@ export function apiSkuMatches(
   return true;
 }
 
+export function applyAdaptedPddProduct(
+  p: Product,
+  template: Row,
+  resolvedAttrs: Record<string, string>,
+  recipe?: CategoryRecipe,
+): Product {
+  const { all: props } = collectTemplateProperties(template);
+  const validNames = new Set(
+    props.flatMap((x) => [String(x.name_alias || ''), String(x.name || '')]).filter(Boolean),
+  );
+  const aliases = recipe?.fieldAliases || {};
+
+  const resolveLegacy = (label: string, original: string): string => {
+    if (!original) return '';
+    if (validNames.has(label)) return resolvedAttrs[label] || original;
+    if (aliases[label] && validNames.has(aliases[label])) return '';
+    return original;
+  };
+
+  const material = resolveLegacy('材质', p.material);
+  const audience = resolveLegacy('适用人群', p.audience);
+  const foldable = resolveLegacy('是否可折叠', p.foldable);
+  const reserved = new Set(['品牌', '材质', '适用人群', '是否可折叠']);
+
+  const mergedAttrs: NonNullable<Product['attributes']> = [];
+  const seen = new Set<string>();
+  for (const attr of p.attributes || []) {
+    if (!attr?.name) continue;
+    if (!validNames.has(attr.name) && aliases[attr.name] && validNames.has(aliases[attr.name])) {
+      continue;
+    }
+    const nextVal = resolvedAttrs[attr.name] ?? attr.value;
+    if (nextVal) {
+      mergedAttrs.push({ ...attr, value: nextVal });
+      seen.add(attr.name);
+    }
+  }
+  for (const [name, value] of Object.entries(resolvedAttrs)) {
+    if (!value || reserved.has(name) || seen.has(name)) continue;
+    if (validNames.has(name)) {
+      mergedAttrs.push({ name, value, required: false });
+      seen.add(name);
+    }
+  }
+  return {
+    ...p,
+    material,
+    audience,
+    foldable,
+    attributes: mergedAttrs,
+  };
+}
+
 export class PddApiDraft {
   constructor(
     private bridge: BrowserBridge,
     private directory: string,
     private checkIdentity: () => Promise<void>,
+    private categoryAgent?: CategoryAttributeAgent,
   ) {}
   private async request(
     route: string,
@@ -1587,7 +1647,37 @@ export class PddApiDraft {
           '类目模板',
         );
         const specModule = parseSpecModule(template, t.goodsId);
-        const properties = await resolveDynamicProperties(p, template, category.id, request);
+        let effectiveProduct = p;
+        if (this.categoryAgent) {
+          const adapted = await this.categoryAgent.resolveForCategory({
+            platform: 'pdd',
+            categoryKey: String(category.id),
+            categoryPath: p.category || String(category.id),
+            schemaFields: schemaFieldsFromPdd(template),
+            product: p,
+            log: (message) => context.patch({}, message),
+          });
+          if (adapted.usedAgent || adapted.appliedRules.length) {
+            effectiveProduct = applyAdaptedPddProduct(
+              p,
+              template,
+              adapted.attributes,
+              adapted.recipe,
+            );
+          }
+          if (adapted.missingManualRequired.length) {
+            context.patch(
+              {},
+              `类目必填合规项未自动编造，请人工补充：${adapted.missingManualRequired.join('、')}`,
+            );
+          }
+        }
+        const properties = await resolveDynamicProperties(
+          effectiveProduct,
+          template,
+          category.id,
+          request,
+        );
         return { template, properties, specModule };
       },
       'basic',
@@ -2031,6 +2121,7 @@ export class PddApiDraft {
       'save',
     );
     await this.readback(t, shop, context);
+    this.categoryAgent?.markVerified('pdd', String(category.id));
   }
   private async readback(t: Task, shop: Shop, context: ExecutionContext) {
     const p = t.productSnapshot,
@@ -2067,7 +2158,17 @@ export class PddApiDraft {
           '保存属性',
         );
         const rich = record(await request(DECORATION + 'query/V2', ids), '保存详情');
-        const expected = apiProperties(p, template);
+        let expectedProduct = p;
+        if (this.categoryAgent) {
+          const cachedRecipe = this.categoryAgent.getStore().get('pdd', String(state.categoryId));
+          if (cachedRecipe) {
+            const local = applyCategoryRecipe(p, schemaFieldsFromPdd(template), cachedRecipe);
+            if (local.appliedRules.length) {
+              expectedProduct = applyAdaptedPddProduct(p, template, local.attributes, cachedRecipe);
+            }
+          }
+        }
+        const expected = apiProperties(expectedProduct, template);
         const { all: props } = collectTemplateProperties(template);
         const attrs = expected.every((x) =>
           props.some(

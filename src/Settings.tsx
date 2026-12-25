@@ -490,13 +490,15 @@ export function Settings({
               </span>
               <div className="settings-copy">
                 <div className="settings-title-line">
-                  <h3>Agent 模型</h3>
+                  <h3>新类目自适配 Agent</h3>
                 </div>
-                <p className="quiet-note">用于页面异常诊断、按钮定位与字段核对的模型配置</p>
+                <p className="quiet-note">
+                  仅在遇到未适配新类目或平台属性改版时自动介入，沉淀本地类目规则后零 AI 消耗直接执行
+                </p>
               </div>
               <div className="settings-actions">
                 <button className="button" onClick={onAgentSettings} type="button">
-                  打开模型设置
+                  管理模型与规则
                 </button>
               </div>
             </div>

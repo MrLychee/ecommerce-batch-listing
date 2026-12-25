@@ -422,6 +422,7 @@ export type AgentConfig = {
   model: string;
   keySaved: boolean;
   updatedAt?: string;
+  autoAdaptNewCategory?: boolean;
   autoDiagnose?: boolean;
   autoReadPage?: boolean;
   autoRecover?: boolean;
@@ -431,9 +432,24 @@ export type AgentConfigInput = {
   model: string;
   apiKey: string;
   clearKey?: boolean;
+  autoAdaptNewCategory?: boolean;
   autoDiagnose?: boolean;
   autoReadPage?: boolean;
   autoRecover?: boolean;
+};
+export type CategoryRecipeSummary = {
+  platform: PlatformId;
+  categoryKey: string;
+  categoryPath: string;
+  verified: boolean;
+  updatedAt: string;
+  verifiedAt?: string;
+  model?: string;
+  fieldAliasCount: number;
+  optionAliasCount: number;
+  extractorCount: number;
+  safeDefaultCount: number;
+  manualRequired: string[];
 };
 export type AgentAction = 'edit_product' | 'resume' | 'readback' | 'manual';
 export type AgentProposal = { action: AgentAction; reason: string; evidence: string[] };
@@ -656,6 +672,19 @@ export interface DesktopApi {
   agentConfig(): Promise<AgentConfig>;
   saveAgentConfig(input: AgentConfigInput): Promise<AgentConfig>;
   testAgentConfig(input: AgentConfigInput): Promise<{ model: string; durationMs: number }>;
+  categoryRecipesList(): Promise<CategoryRecipeSummary[]>;
+  categoryRecipeDelete(input: {
+    platform: PlatformId;
+    categoryKey: string;
+  }): Promise<CategoryRecipeSummary[]>;
+  categoryRecipeExport(input: {
+    platform: PlatformId;
+    categoryKey: string;
+  }): Promise<{ path: string } | null>;
+  categoryRecipeImport(): Promise<{
+    imported: CategoryRecipeSummary;
+    list: CategoryRecipeSummary[];
+  } | null>;
   diagnoseTask(input: { id: string; includePage: boolean }): Promise<Workspace>;
   confirmAgentAction(input: {
     id: string;

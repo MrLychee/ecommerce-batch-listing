@@ -17,6 +17,11 @@ import { resolveCategoryMapping } from './douyin-category';
 import { getDouyinCategoryPlugin, type DouyinCategoryPlugin } from './douyin-category-plugin';
 import { buildDouyinCapabilities, type DouyinCapabilities } from './douyin-capabilities';
 import { runSiteSave } from './douyin-site-save';
+import {
+  type CategoryAttributeAgent,
+  type CategoryFieldSpec,
+  schemaFieldsFromDouyin,
+} from '../category-attribute-agent';
 
 // ============================================================================
 // 抖店「接口模式」：与 pdd-api-draft.ts 同一条路线
@@ -718,6 +723,21 @@ export function parseDouyinQuantity(raw: unknown, what: string): number {
   return Number(cleaned);
 }
 
+/** 仅把当前抖店 Schema 真实存在的属性合并进商品属性，避免混入拼多多固定字段引发跳过提示噪音。 */
+export function mergeAdaptedDouyinAttributes(
+  derived: Record<string, string>,
+  manual: Record<string, string>,
+  adaptedAttrs: Record<string, string>,
+  schemaFields: Pick<CategoryFieldSpec, 'name'>[],
+): Record<string, string> {
+  const validNames = new Set(schemaFields.map((f) => f.name).filter(Boolean));
+  const merged: Record<string, string> = { ...derived, ...manual };
+  for (const [k, v] of Object.entries(adaptedAttrs || {})) {
+    if (v && validNames.has(k)) merged[k] = v;
+  }
+  return merged;
+}
+
 export class DouyinApiDraft {
   /** 配置必须按 Shop.id 隔离：同一进程执行不同店铺时绝不复用上一家店的 profile。 */
   private profileCache = new Map<string, { profile: DouyinProfile; sources: string[] }>();
@@ -730,6 +750,7 @@ export class DouyinApiDraft {
     private bridge: BrowserBridge,
     private directory: string,
     private checkIdentity: () => Promise<void>,
+    private categoryAgent?: CategoryAttributeAgent,
   ) {}
 
   /** 配置：默认值 → <userData>/douyin/profile.json → <userData>/douyin/shops/<id>.json */
@@ -2203,6 +2224,31 @@ export class DouyinApiDraft {
     );
     const derived = plugin.deriveAttributes({ product: p, profile: cfg });
     p.attributes = { ...derived, ...manual } as unknown as typeof p.attributes;
+    if (this.categoryAgent) {
+      const schemaFields = schemaFieldsFromDouyin(schema);
+      const adapted = await this.categoryAgent.resolveForCategory({
+        platform: 'douyin',
+        categoryKey: leaf,
+        categoryPath: categoryPath.join(' > '),
+        schemaFields,
+        product: p,
+        log: (message) => context.patch({}, message),
+      });
+      if (Object.keys(adapted.attributes).length) {
+        p.attributes = mergeAdaptedDouyinAttributes(
+          derived,
+          manual,
+          adapted.attributes,
+          schemaFields,
+        ) as unknown as typeof p.attributes;
+      }
+      if (adapted.missingManualRequired.length) {
+        context.patch(
+          {},
+          `类目必填合规项未自动编造，发布前请补充：${adapted.missingManualRequired.join('、')}`,
+        );
+      }
+    }
     // 品牌业务 ID 是 schema 约束的一部分；在上传任何素材前先解析，
     // 避免空候选、歧义候选或未授权品牌留下无用的线上上传物。
     this.buildProperties(schema, (p.attributes || {}) as Record<string, string>, cfg, p.brand);
@@ -2375,6 +2421,7 @@ export class DouyinApiDraft {
     // 请求就是站点自己发的，风控不拦（实测见文档 51）。
     if (cfg.save.mode === 'site') {
       await this.siteSaveFlow(t, shop, context, cfg, schema, p, body, imageUrls);
+      this.categoryAgent?.markVerified('douyin', leaf);
       return;
     }
 
@@ -2452,11 +2499,13 @@ export class DouyinApiDraft {
       if (!cfg.save.fallbackSite || !/110102164|非官方途径/.test(msg)) throw e;
       context.patch({}, '直发撞到风控（110102164），自动改走 site 通道重存');
       await this.siteSaveFlow(t, shop, context, cfg, schema, p, body, imageUrls);
+      this.categoryAgent?.markVerified('douyin', leaf);
       return;
     }
 
     // 用保存返回的编号读回：context.patch 不会改这个 t 对象，别拿 t.apiDraft 去读
     await this.readbackWithRetry(t, shop, context, saved, options);
+    this.categoryAgent?.markVerified('douyin', leaf);
   }
 
   /**

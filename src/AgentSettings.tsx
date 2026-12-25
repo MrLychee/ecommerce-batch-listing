@@ -1,18 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, LoaderCircle } from 'lucide-react';
+import { Download, Eye, EyeOff, LoaderCircle, Trash2, Upload } from 'lucide-react';
 import { Modal } from './components';
-import type { AgentConfig, AgentConfigInput } from './types';
+import { platformMeta } from './platforms';
+import type { AgentConfig, AgentConfigInput, CategoryRecipeSummary } from './types';
+
 const editable = (c: AgentConfig): AgentConfigInput => ({
   baseUrl: c.baseUrl,
   model: c.model,
   apiKey: '',
-  autoDiagnose: c.autoDiagnose ?? true,
-  autoReadPage: c.autoReadPage ?? true,
-  autoRecover: c.autoRecover ?? true,
+  autoAdaptNewCategory: c.autoAdaptNewCategory ?? true,
+  autoDiagnose: false,
+  autoReadPage: false,
+  autoRecover: false,
 });
+
 export function AgentSettings({ onClose }: { onClose: () => void }) {
   const [config, setConfig] = useState<AgentConfig>({ baseUrl: '', model: '', keySaved: false });
-  const [input, setInput] = useState<AgentConfigInput>({ baseUrl: '', model: '', apiKey: '' });
+  const [input, setInput] = useState<AgentConfigInput>({
+    baseUrl: '',
+    model: '',
+    apiKey: '',
+    autoAdaptNewCategory: true,
+    autoDiagnose: false,
+    autoReadPage: false,
+    autoRecover: false,
+  });
+  const [recipes, setRecipes] = useState<CategoryRecipeSummary[]>([]);
   const [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
@@ -22,18 +35,23 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
   const addressRef = useRef<HTMLInputElement>(null),
     modelRef = useRef<HTMLInputElement>(null),
     keyRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     if (error && !busy && fieldError)
       ({ baseUrl: addressRef, model: modelRef, apiKey: keyRef })[fieldError].current?.focus();
   }, [error, busy, fieldError]);
+
   useEffect(() => {
     let alive = true;
-    void window.desktop
-      .agentConfig()
-      .then((c) => {
+    void Promise.all([
+      window.desktop.agentConfig(),
+      window.desktop.categoryRecipesList().catch(() => [] as CategoryRecipeSummary[]),
+    ])
+      .then(([c, list]) => {
         if (alive) {
           setConfig(c);
           setInput(editable(c));
+          setRecipes(list);
         }
       })
       .catch((e) => {
@@ -46,12 +64,14 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
       alive = false;
     };
   }, []);
+
   const change = (value: Partial<AgentConfigInput>) => {
     setInput((v) => ({ ...v, ...value }));
     setMessage('');
     setError('');
     setFieldError(null);
   };
+
   const perform = async (kind: 'save' | 'test') => {
     if (loading || busy) return;
     setBusy(kind);
@@ -59,19 +79,24 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
     setMessage('');
     try {
       if (kind === 'save') {
-        const c = await window.desktop.saveAgentConfig(input);
+        const c = await window.desktop.saveAgentConfig({
+          ...input,
+          autoDiagnose: false,
+          autoReadPage: false,
+          autoRecover: false,
+        });
         setConfig(c);
         setInput(editable(c));
         setMessage(
           c.keySaved
-            ? '模型设置已保存，API Key 已加密存入本机。'
-            : '设置已保存；云端异常处理还需要填写 API Key。',
+            ? '设置已保存，API Key 已加密存入本机。遇到新类目时将自动生成并缓存本地适配规则。'
+            : '设置已保存；使用云端模型自动适配新类目还需要填写 API Key。',
         );
         setVisible(false);
       } else {
         const result = await window.desktop.testAgentConfig(input);
         setMessage(
-          `模型已响应 · ${result.model} · ${(result.durationMs / 1000).toFixed(2)} 秒。当前填写的设置仍需保存后用于任务。`,
+          `模型已响应 · ${result.model} · ${(result.durationMs / 1000).toFixed(2)} 秒。请点击「保存设置」生效。`,
         );
       }
     } catch (e) {
@@ -90,15 +115,71 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
       setBusy('');
     }
   };
+
+  const handleImportRecipe = async () => {
+    if (busy) return;
+    setBusy('import');
+    setError('');
+    setMessage('');
+    try {
+      const res = await window.desktop.categoryRecipeImport();
+      if (res) {
+        setRecipes(res.list);
+        setMessage(`已导入类目规则：${res.imported.categoryPath}（后续同类目零 AI 消耗直接执行）`);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleExportRecipe = async (item: CategoryRecipeSummary) => {
+    if (busy) return;
+    setBusy(`export:${item.platform}:${item.categoryKey}`);
+    setError('');
+    setMessage('');
+    try {
+      const res = await window.desktop.categoryRecipeExport({
+        platform: item.platform,
+        categoryKey: item.categoryKey,
+      });
+      if (res) setMessage(`规则已导出到：${res.path}`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleDeleteRecipe = async (item: CategoryRecipeSummary) => {
+    if (busy) return;
+    setBusy(`delete:${item.platform}:${item.categoryKey}`);
+    setError('');
+    setMessage('');
+    try {
+      const list = await window.desktop.categoryRecipeDelete({
+        platform: item.platform,
+        categoryKey: item.categoryKey,
+      });
+      setRecipes(list);
+      setMessage(`已清除「${item.categoryPath}」的缓存规则，下次上架该类目时将重新学习。`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  };
+
   return (
     <Modal
-      title="Agent 模型设置"
-      subtitle="正常走脚本，页面异常时才接入 Agent。未配置模型也能执行。"
+      title="新类目自适配 Agent 设置"
+      subtitle="已适配类目全程走本地确定性脚本（0 Token），仅在发现新类目或平台属性改版时接入一次并沉淀规则。"
       onClose={onClose}
       busy={!!busy}
       footer={
         <>
-          <span className="footer-note">密钥只用于你填写的模型接口</span>
+          <span className="footer-note">密钥只用于你填写的模型接口（同时支持 AI 生图规划）</span>
           <div className="button-group">
             <button
               className="button"
@@ -120,7 +201,7 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="modal-body agent-settings">
-        {loading ? <p role="status">正在读取模型设置…</p> : null}
+        {loading ? <p role="status">正在读取设置…</p> : null}
         <fieldset disabled={!!busy || loading}>
           <label>
             接口地址
@@ -134,7 +215,10 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
               value={input.baseUrl}
               onChange={(e) => change({ baseUrl: e.target.value })}
             />
-            <small>填写服务商提供的 Base URL，软件会请求 /chat/completions。</small>
+            <small>
+              支持 OpenAI 兼容接口（如 DeepSeek、通义千问、Kimi、本机 Ollama 等），会请求
+              /chat/completions。
+            </small>
           </label>
           <label>
             模型名称
@@ -143,11 +227,11 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
               aria-invalid={fieldError === 'model'}
               aria-describedby={fieldError === 'model' ? 'agent-settings-error' : undefined}
               autoComplete="off"
-              placeholder="填写服务商的模型 ID"
+              placeholder="例如 deepseek-chat / qwen-plus"
               value={input.model}
               onChange={(e) => change({ model: e.target.value })}
             />
-            <small>诊断模型需要支持工具调用和文本回答。</small>
+            <small>支持标准 JSON 文本输出的通用模型即可，无需昂贵推理模型。</small>
           </label>
           <label>
             API Key
@@ -158,7 +242,11 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
                 aria-describedby={fieldError === 'apiKey' ? 'agent-settings-error' : undefined}
                 type={visible ? 'text' : 'password'}
                 autoComplete="new-password"
-                placeholder={config.keySaved ? '留空保留已保存的密钥' : '填写云端 API Key'}
+                placeholder={
+                  config.keySaved
+                    ? '留空保留已保存的密钥'
+                    : '填写云端 API Key（本机 Ollama 可留空）'
+                }
                 value={input.apiKey}
                 onChange={(e) => change({ apiKey: e.target.value, clearKey: false })}
               />
@@ -188,45 +276,99 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
               删除已保存的 API Key
             </label>
           ) : null}
+
           <div className="agent-auto-settings">
-            <h3>页面异常处理</h3>
+            <h3>按需介入策略</h3>
             <label className="agent-checkbox">
               <input
                 type="checkbox"
-                checked={!!input.autoDiagnose}
-                onChange={(e) => change({ autoDiagnose: e.target.checked })}
+                checked={input.autoAdaptNewCategory ?? true}
+                onChange={(e) => change({ autoAdaptNewCategory: e.target.checked })}
               />
-              脚本遇到页面异常时自动接入 Agent
-            </label>
-            <label className="agent-checkbox">
-              <input
-                type="checkbox"
-                checked={!!input.autoReadPage}
-                onChange={(e) => change({ autoReadPage: e.target.checked })}
-              />
-              允许自动读取原商品页的字段、错误与提示弹窗
-            </label>
-            <label className="agent-checkbox">
-              <input
-                type="checkbox"
-                checked={!!input.autoRecover}
-                onChange={(e) => change({ autoRecover: e.target.checked })}
-              />
-              自动处理页面异常，恢复后继续原任务与本批剩余商品
+              遇到未适配新类目、平台属性改版或新同义词时，自动调用 Agent 生成并缓存本地类目规则
             </label>
             <small>
-              默认开启。恢复限一次，沿用原商品编号。Excel
-              资料有错需补充；验证码与权限验证需本人处理。模型未配置时，普通脚本仍可运行。
+              已缓存且结构未变的类目完全走本地确定性规则，不再消耗 Token。3C
+              认证、品牌、生产许可证、保质期等合规必填项绝不会由 AI 编造。
             </small>
           </div>
         </fieldset>
+
+        <div className="agent-recipes">
+          <div className="agent-recipes-head">
+            <div>
+              <h3>已沉淀的本地类目规则（{recipes.length}）</h3>
+              <p>规则为纯 JSON，不含账号或密钥，支持导出分享或直接导入社区规则免 AI 使用。</p>
+            </div>
+            <button
+              className="button"
+              type="button"
+              disabled={!!busy || loading}
+              onClick={() => void handleImportRecipe()}
+            >
+              <Upload size={14} strokeWidth={1.75} aria-hidden="true" />
+              导入规则
+            </button>
+          </div>
+
+          {recipes.length ? (
+            <div className="agent-recipe-list">
+              {recipes.map((item) => (
+                <div className="agent-recipe-row" key={`${item.platform}:${item.categoryKey}`}>
+                  <div className="agent-recipe-info">
+                    <div className="agent-recipe-title">
+                      <span className="agent-recipe-platform">
+                        {platformMeta(item.platform).label}
+                      </span>
+                      <strong>{item.categoryPath || item.categoryKey}</strong>
+                      <span className={`agent-recipe-badge ${item.verified ? 'ok' : ''}`}>
+                        {item.verified ? '已验证' : '待验证'}
+                      </span>
+                    </div>
+                    <p className="agent-recipe-meta">
+                      映射 {item.fieldAliasCount} · 同义词 {item.optionAliasCount} · 提取器{' '}
+                      {item.extractorCount} · 默认值 {item.safeDefaultCount}
+                      {item.manualRequired.length
+                        ? ` · 需人工合规项：${item.manualRequired.slice(0, 4).join('、')}`
+                        : ''}
+                    </p>
+                  </div>
+                  <div className="agent-recipe-actions">
+                    <button
+                      className="icon-button"
+                      type="button"
+                      title="导出 JSON 规则"
+                      aria-label={`导出 ${item.categoryPath} 规则`}
+                      disabled={!!busy}
+                      onClick={() => void handleExportRecipe(item)}
+                    >
+                      <Download size={15} strokeWidth={1.75} />
+                    </button>
+                    <button
+                      className="icon-button"
+                      type="button"
+                      title="删除缓存（下次重新适配）"
+                      aria-label={`删除 ${item.categoryPath} 规则`}
+                      disabled={!!busy}
+                      onClick={() => void handleDeleteRecipe(item)}
+                    >
+                      <Trash2 size={15} strokeWidth={1.75} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="agent-recipes-empty">
+              暂无已缓存类目规则。保存新类目草稿时将自动沉淀到这里，或点击右上角导入已有 JSON 规则。
+            </p>
+          )}
+        </div>
+
         <div className="agent-data-note">
-          <strong>异常时会发送哪些资料</strong>
+          <strong>适配新类目时会发送哪些资料</strong>
           <p>
-            当前商品的标题、类目、属性、规格价格库存、发货承诺，以及任务异常和核验结果。开启页面读取时，还会附带已核对店铺与编号的原商品页字段、错误与弹窗标题。
-          </p>
-          <p>
-            这些资料只在异常处理时发送至所填接口。店铺账号密码、Cookie、图片文件和整个后台页面不会发送。连接验证仅发送一条验证文本。
+            仅发送目标类目的后台属性定义（名称、必填、下拉选项）以及当前样本商品的标题、规格与已有属性。店铺账号密码、Cookie、图片文件及整个后台页面均不会发送。
           </p>
         </div>
         {error ? (

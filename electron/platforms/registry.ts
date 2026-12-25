@@ -4,6 +4,7 @@ import { DouyinAdapter } from './douyin-adapter';
 import { requireEnabledPlatform, platformMeta, type PlatformId } from '../../src/platforms';
 import type { PlatformAdapter } from '../execution';
 import type { PageFacts, PageRecovery, RecoveryResult } from '../agent-service';
+import type { CategoryAttributeAgent } from '../category-attribute-agent';
 import type { DouyinBrandProbeResult, Shop, ShopLoginEvent, Task } from '../../src/types';
 
 /** 核对成功后带回的店铺后台身份；拼多多提供编号，淘宝暂不提供。 */
@@ -50,6 +51,7 @@ export class PlatformRegistry {
   constructor(
     private readonly userDataDirectory: string,
     private readonly decrypt: (shop: Shop) => Promise<string>,
+    private readonly categoryAgent?: CategoryAttributeAgent,
   ) {
     this.runtimes = {
       pdd: this.createRuntime('pdd'),
@@ -59,7 +61,7 @@ export class PlatformRegistry {
   }
   private createRuntime(platform: PlatformId): PlatformRuntime {
     if (platform === 'taobao') {
-      const taobao = new TaobaoAdapter(this.userDataDirectory, this.decrypt);
+      const taobao = new TaobaoAdapter(this.userDataDirectory, this.decrypt, this.categoryAgent);
       return {
         id: 'taobao',
         portal: platformMeta('taobao').portal,
@@ -73,7 +75,7 @@ export class PlatformRegistry {
       };
     }
     if (platform === 'douyin') {
-      const douyin = new DouyinAdapter(this.userDataDirectory, this.decrypt);
+      const douyin = new DouyinAdapter(this.userDataDirectory, this.decrypt, this.categoryAgent);
       return {
         id: 'douyin',
         portal: platformMeta('douyin').portal,
@@ -87,7 +89,7 @@ export class PlatformRegistry {
         probeVisibleBrand: (shop) => douyin.probeVisibleBrand(shop),
       };
     }
-    const pdd = new PddAdapter(this.userDataDirectory, this.decrypt);
+    const pdd = new PddAdapter(this.userDataDirectory, this.decrypt, this.categoryAgent);
     return {
       id: 'pdd',
       portal: platformMeta('pdd').portal,

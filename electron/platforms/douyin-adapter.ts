@@ -57,6 +57,7 @@ import {
   type DyPageFacts,
 } from './douyin-page-scripts';
 import { DouyinApiDraft } from './douyin-api-draft';
+import type { CategoryAttributeAgent } from '../category-attribute-agent';
 import { loadDouyinProfile } from './douyin-profile';
 import { writeStoreFields, writeStoreSkus, type SpecDim } from './douyin-store-sku';
 
@@ -109,6 +110,7 @@ export class DouyinAdapter implements PlatformAdapter {
   constructor(
     private readonly userDataDirectory: string,
     private readonly decrypt: (shop: Shop) => Promise<string>,
+    private readonly categoryAgent?: CategoryAttributeAgent,
   ) {}
 
   /** 调试用：主进程 stdout 在 Windows GUI 下抓不到，只能写文件。 */
@@ -178,8 +180,11 @@ export class DouyinAdapter implements PlatformAdapter {
       // 多店铺：进来之后如果浏览器还停在别家店，先把页面切到目标店铺再核验。
       await this.ensureTargetShop(bridge, shop);
       await this.checkIdentity(bridge, shop);
-      await new DouyinApiDraft(bridge, this.userDataDirectory, () =>
-        this.checkIdentity(bridge, shop),
+      await new DouyinApiDraft(
+        bridge,
+        this.userDataDirectory,
+        () => this.checkIdentity(bridge, shop),
+        this.categoryAgent,
       ).execute(task, shop, context);
       // DouyinApiDraft 只负责保存/读回；任务状态必须在这里收尾，
       // 否则草稿已经存在，界面仍会停在“执行中”。

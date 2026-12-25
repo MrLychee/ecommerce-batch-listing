@@ -688,6 +688,29 @@ export interface DesktopApi {
   aiImageGenerateSlot(
     input: AiImageGenerateSlotRequest,
   ): Promise<{ asset: Asset; durationMs: number }>;
+  aiImageDistillStyle(input: { assetId: string; hintName?: string }): Promise<{
+    name: string;
+    tag: string;
+    desc: string;
+    prompt: string;
+    asset: Asset;
+  }>;
+  aiImageDistillProductSuite(input: { productId: string }): Promise<{
+    name: string;
+    desc: string;
+    visualTone: string;
+    slots: {
+      group: 'main' | 'detail';
+      role: string;
+      aspectRatio: '1:1' | '3:4';
+      prompt: string;
+    }[];
+    coverUrl: string;
+    sourceProductCode: string;
+    sourceProductTitle: string;
+    sampledCount: number;
+  }>;
+  aiImageCancel(): Promise<{ cancelled: number }>;
   aiImageCommitProduct(input: AiImageCommitRequest): Promise<AiImageCommitResult>;
   onWorkspaceChanged(listener: (workspace: Workspace) => void): () => void;
 }
@@ -768,6 +791,8 @@ export type AiImageGenerateSlotRequest = {
   platform: PlatformId;
   slot: AiImageSlotPlan;
   referenceAssetIds: string[];
+  /** 可选风格参考图（双图锁品复刻：只抄构图与光影，不抄原商品） */
+  styleReferenceAssetId?: string;
   title?: string;
   style?: AiImageStyleId;
   templateId?: AiImageTemplateId;

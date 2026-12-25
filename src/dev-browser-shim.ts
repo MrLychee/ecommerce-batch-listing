@@ -652,6 +652,31 @@ export function installDevBrowserShim(): void {
           : detectAiImageTemplate(desc);
       return { plans, slots: plans[0]?.slots || [], resolvedTemplateId, usedAi: false };
     },
+    aiImageCancel: async () => ({ cancelled: 0 }),
+    aiImageDistillStyle: async () => ({
+      name: '开发预览风格',
+      tag: '蒸馏风格',
+      desc: '预览模式蒸馏示例风格',
+      prompt: '100%完整保留上传原图「{{product}}」的全部原始外观细节，突出「{{sellingPoints}}」。',
+      asset: { id: 'demo', name: 'demo.jpg', url: '', width: 800, height: 800, bytes: 1024, format: 'jpg' },
+    }),
+    aiImageDistillProductSuite: async () => ({
+      name: '开发预览爆款套图',
+      desc: '预览模式整套蒸馏套图',
+      visualTone: '暖米棚拍柔光',
+      slots: [
+        {
+          group: 'main',
+          role: '首图 · 吸睛棚拍',
+          aspectRatio: '1:1',
+          prompt: '100%完整保留上传原图「{{product}}」外观，突出「{{sellingPoints}}」',
+        },
+      ],
+      coverUrl: '',
+      sourceProductCode: 'DEMO',
+      sourceProductTitle: '示例商品',
+      sampledCount: 1,
+    }),
     aiImageGenerateSlot: async (input) => {
       await new Promise((r) => setTimeout(r, 380));
       const asset: Asset = {

@@ -1432,7 +1432,7 @@ export default function App() {
                     ];
                     return labels.length
                       ? `保存到${labels.join('、')}后台草稿箱`
-                      : '当前仅支持拼多多后台草稿';
+                      : '支持拼多多、淘宝、抖店后台草稿';
                   })()}
           </span>
         </footer>

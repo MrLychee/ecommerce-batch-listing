@@ -232,3 +232,159 @@ test('阿里云百炼通义万相 DashScope：提交异步任务 -> 轮询 -> �
     },
   );
 });
+
+test('OpenAI 协议：支持多参考图、response_format 400 自动重试及 /images/edits 404 友好提示', async () => {
+  // 1) response_format 被拒时自动去掉该参数重试成功
+  const bodies = [];
+  const res1 = await generateWithProvider(
+    {
+      provider: {
+        protocol: 'openai',
+        baseUrl: 'https://relay.example.com/v1',
+        model: 'gpt-image-1',
+        apiKey: 'sk-test-retry',
+      },
+      prompt: '纯文生图',
+      aspectRatio: '1:1',
+    },
+    {
+      fetch: async (_url, init) => {
+        const b = JSON.parse(init.body);
+        bodies.push(b);
+        if (b.response_format) {
+          return {
+            ok: false,
+            status: 400,
+            async text() {
+              return 'Unknown parameter: response_format';
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { data: [{ b64_json: TINY_PNG.toString('base64') }] };
+          },
+        };
+      },
+    },
+  );
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[0].response_format, 'b64_json');
+  assert.equal('response_format' in bodies[1], false);
+  assert.deepEqual(res1.bytes, TINY_PNG);
+
+  // 2) 多张参考图使用 image[] 全部传入，且 /images/edits 返回 404 时给出清晰中文引导
+  let capturedForm = null;
+  await assert.rejects(
+    () =>
+      generateWithProvider(
+        {
+          provider: {
+            protocol: 'openai',
+            baseUrl: 'https://relay.example.com/v1',
+            model: 'gpt-image-1',
+            apiKey: 'sk-test-edits',
+          },
+          prompt: '多图垫图',
+          aspectRatio: '1:1',
+          referenceImages: [
+            { bytes: TINY_PNG, mimeType: 'image/png', name: 'ref1.png' },
+            { bytes: TINY_PNG, mimeType: 'image/png', name: 'ref2.png' },
+          ],
+        },
+        {
+          fetch: async (_url, init) => {
+            capturedForm = init.body;
+            return { ok: false, status: 404, async text() { return 'Not Found'; } };
+          },
+        },
+      ),
+    /不支持参考图垫图接口/,
+  );
+  assert.equal(capturedForm.getAll('image[]').length, 2);
+});
+
+test('火山即梦与 Gemini 兼容降级：400 参数不兼容自动重试，安全拦截透传拒绝原因', async () => {
+  // 1) 火山即梦纯 t2i 模型拒收 image 与 900x1200 时自动降级重试
+  const volcBodies = [];
+  const volcRes = await generateWithProvider(
+    {
+      provider: {
+        protocol: 'volcengine',
+        baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+        model: 'doubao-seedream-3-0-t2i-250415',
+        apiKey: 'ark-test',
+      },
+      prompt: '海报主图',
+      aspectRatio: '3:4',
+      referenceImages: [{ bytes: TINY_PNG, mimeType: 'image/png', name: 'ref.png' }],
+    },
+    {
+      fetch: async (_url, init) => {
+        const b = JSON.parse(init.body);
+        volcBodies.push(b);
+        if (b.image || b.size === '900x1200') {
+          return {
+            ok: false,
+            status: 400,
+            async text() {
+              return 'invalid parameter: image not support and size unsupported';
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { data: [{ b64_json: TINY_PNG.toString('base64') }] };
+          },
+        };
+      },
+    },
+  );
+  assert.equal(volcBodies.length, 2);
+  assert.equal('image' in volcBodies[1], false);
+  assert.equal(volcBodies[1].size, '864x1152');
+  assert.deepEqual(volcRes.bytes, TINY_PNG);
+
+  // 2) Gemini 返回安全拦截/纯文本拒绝时，错误信息透传真实原因
+  await assert.rejects(
+    () =>
+      generateWithProvider(
+        {
+          provider: {
+            protocol: 'gemini',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+            model: 'gemini-2.5-flash-image-preview',
+            apiKey: 'AIza-secret',
+          },
+          prompt: '测试拦截',
+          aspectRatio: '1:1',
+        },
+        {
+          fetch: async () => ({
+            ok: true,
+            status: 200,
+            async json() {
+              return {
+                promptFeedback: { blockReason: 'SAFETY' },
+                candidates: [
+                  {
+                    finishReason: 'SAFETY',
+                    content: { parts: [{ text: 'Request blocked by policy' }] },
+                  },
+                ],
+              };
+            },
+          }),
+        },
+      ),
+    (err) => {
+      assert.match(err.message, /SAFETY/);
+      assert.match(err.message, /Request blocked by policy/);
+      return true;
+    },
+  );
+});

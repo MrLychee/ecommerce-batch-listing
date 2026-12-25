@@ -521,6 +521,17 @@ else {
             },
           };
         },
+        getVisionBackend: async () => {
+          const row = store.setting<{ baseUrl?: string; model?: string }>('agent');
+          if (!row?.value?.baseUrl || !row?.value?.model || !row.secret) return undefined;
+          const apiKey = await decryptSettingSecret(row.secret);
+          return {
+            kind: 'openai_chat',
+            baseUrl: row.value.baseUrl,
+            model: row.value.model,
+            apiKey,
+          };
+        },
       });
       updater = new AppUpdater(
         app.getVersion(),
@@ -1656,6 +1667,13 @@ else {
       handler('aiImage:generateSlot', (input: AiImageGenerateSlotRequest) =>
         aiImageService.generateSlot(input),
       );
+      handler('aiImage:distillStyle', (input: { assetId: string; hintName?: string }) =>
+        aiImageService.distillStyle(input),
+      );
+      handler('aiImage:distillProductSuite', (input: { productId: string }) =>
+        aiImageService.distillProductSuite(input),
+      );
+      handler('aiImage:cancel', () => aiImageService.cancelActiveGenerations());
       handler(
         'aiImage:commitProduct',
         (input: AiImageCommitRequest) => {

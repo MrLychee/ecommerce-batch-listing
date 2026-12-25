@@ -133,31 +133,55 @@ async function generateOpenAi(
     form.append('prompt', req.prompt);
     form.append('size', aspectToOpenAiSize(req.aspectRatio));
     form.append('n', '1');
-    const primary = refs[0];
-    const blob = new Blob([new Uint8Array(primary.bytes)], { type: primary.mimeType });
-    form.append('image', blob, primary.name || 'reference.png');
+    const selectedRefs = refs.slice(0, 3);
+    if (selectedRefs.length === 1) {
+      const primary = selectedRefs[0];
+      const blob = new Blob([new Uint8Array(primary.bytes)], { type: primary.mimeType });
+      form.append('image', blob, primary.name || 'reference.png');
+    } else {
+      for (let i = 0; i < selectedRefs.length; i += 1) {
+        const ref = selectedRefs[i];
+        const blob = new Blob([new Uint8Array(ref.bytes)], { type: ref.mimeType });
+        form.append('image[]', blob, ref.name || `reference-${i + 1}.png`);
+      }
+    }
     resp = await fetchFn(`${base}/images/edits`, {
       method: 'POST',
       signal,
       headers: { Authorization: `Bearer ${req.provider.apiKey}` },
       body: form,
     });
+    if (!resp.ok && [404, 405, 501].includes(resp.status)) {
+      throw new Error(
+        `当前 OpenAI 兼容渠道不支持参考图垫图接口 /images/edits（HTTP ${resp.status}）；请清空参考图走纯文生图，或切换到支持垫图的 Gemini / 即梦渠道`,
+      );
+    }
   } else {
-    resp = await fetchFn(`${base}/images/generations`, {
-      method: 'POST',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${req.provider.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: req.provider.model,
-        prompt: req.prompt,
-        n: 1,
-        size: aspectToOpenAiSize(req.aspectRatio),
-        response_format: 'b64_json',
-      }),
-    });
+    const postGenerations = (includeResponseFormat: boolean) =>
+      fetchFn(`${base}/images/generations`, {
+        method: 'POST',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${req.provider.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: req.provider.model,
+          prompt: req.prompt,
+          n: 1,
+          size: aspectToOpenAiSize(req.aspectRatio),
+          ...(includeResponseFormat ? { response_format: 'b64_json' } : {}),
+        }),
+      });
+    resp = await postGenerations(true);
+    if (!resp.ok && resp.status === 400) {
+      const errText = await resp.text().catch(() => '');
+      if (/response_format/i.test(errText)) {
+        resp = await postGenerations(false);
+      } else {
+        throw mapHttpError(resp.status, errText, req.provider.apiKey, 'OpenAI 兼容接口');
+      }
+    }
   }
 
   if (!resp.ok) {
@@ -206,21 +230,32 @@ async function generateGemini(
     });
   }
 
-  const resp = await fetchFn(url, {
-    method: 'POST',
-    signal,
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': req.provider.apiKey,
-    },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        responseModalities: ['IMAGE', 'TEXT'],
-        imageConfig: { aspectRatio: req.aspectRatio },
+  const postGemini = (withImageConfig: boolean) =>
+    fetchFn(url, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': req.provider.apiKey,
       },
-    }),
-  });
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          responseModalities: ['IMAGE', 'TEXT'],
+          ...(withImageConfig ? { imageConfig: { aspectRatio: req.aspectRatio } } : {}),
+        },
+      }),
+    });
+
+  let resp = await postGemini(true);
+  if (!resp.ok && resp.status === 400) {
+    const errText = await resp.text().catch(() => '');
+    if (/imageConfig|aspectRatio|Unknown name/i.test(errText)) {
+      resp = await postGemini(false);
+    } else {
+      throw mapHttpError(resp.status, errText, req.provider.apiKey, 'Gemini 接口');
+    }
+  }
 
   if (!resp.ok) {
     throw mapHttpError(
@@ -231,7 +266,9 @@ async function generateGemini(
     );
   }
   const payload = (await resp.json()) as {
+    promptFeedback?: { blockReason?: string };
     candidates?: {
+      finishReason?: string;
       content?: {
         parts?: {
           text?: string;
@@ -241,7 +278,9 @@ async function generateGemini(
       };
     }[];
   };
-  const outParts = payload?.candidates?.[0]?.content?.parts || [];
+  const firstCandidate = payload?.candidates?.[0];
+  const outParts = firstCandidate?.content?.parts || [];
+  const textNotes: string[] = [];
   for (const part of outParts) {
     if (part.inlineData?.data) {
       return {
@@ -255,8 +294,26 @@ async function generateGemini(
         mimeType: part.inline_data.mime_type,
       };
     }
+    if (typeof part.text === 'string' && part.text.trim()) {
+      textNotes.push(part.text.trim());
+    }
   }
-  throw new Error('Gemini 接口未返回图片内容，请确认所选模型支持图像生成');
+  const reasonParts = [
+    payload?.promptFeedback?.blockReason
+      ? `拦截原因：${payload.promptFeedback.blockReason}`
+      : '',
+    firstCandidate?.finishReason && firstCandidate.finishReason !== 'STOP'
+      ? `结束状态：${firstCandidate.finishReason}`
+      : '',
+    textNotes.length
+      ? `模型回复：${sanitizeErrorText(textNotes.join(' '), req.provider.apiKey)}`
+      : '',
+  ].filter(Boolean);
+  throw new Error(
+    reasonParts.length
+      ? `Gemini 接口未返回图片内容（${reasonParts.join('；')}）`
+      : 'Gemini 接口未返回图片内容，请确认所选模型支持图像生成',
+  );
 }
 
 async function generateVolcengine(
@@ -266,27 +323,47 @@ async function generateVolcengine(
 ): Promise<ProviderImageResult> {
   const base = req.provider.baseUrl.replace(/\/+$/, '');
   const refs = req.referenceImages?.filter((r) => r.bytes.length > 0) || [];
-  const body: Record<string, unknown> = {
-    model: req.provider.model,
-    prompt: req.prompt,
-    size: aspectToVolcSize(req.aspectRatio),
-    response_format: 'b64_json',
-    watermark: false,
+  const postVolc = (size: string, includeImage: boolean) => {
+    const body: Record<string, unknown> = {
+      model: req.provider.model,
+      prompt: req.prompt,
+      size,
+      response_format: 'b64_json',
+      watermark: false,
+    };
+    if (includeImage && refs.length > 0) {
+      const selected = refs.slice(0, 3);
+      body.image =
+        selected.length === 1
+          ? `data:${selected[0].mimeType};base64,${selected[0].bytes.toString('base64')}`
+          : selected.map((r) => `data:${r.mimeType};base64,${r.bytes.toString('base64')}`);
+    }
+    return fetchFn(`${base}/images/generations`, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${req.provider.apiKey}`,
+      },
+      body: JSON.stringify(body),
+    });
   };
-  if (refs.length > 0) {
-    const primary = refs[0];
-    body.image = `data:${primary.mimeType};base64,${primary.bytes.toString('base64')}`;
-  }
 
-  const resp = await fetchFn(`${base}/images/generations`, {
-    method: 'POST',
-    signal,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${req.provider.apiKey}`,
-    },
-    body: JSON.stringify(body),
-  });
+  let size = aspectToVolcSize(req.aspectRatio);
+  let includeImage = refs.length > 0;
+  let resp = await postVolc(size, includeImage);
+  if (!resp.ok && resp.status === 400) {
+    const errText = await resp.text().catch(() => '');
+    const dropImage = includeImage && /\bimage\b|reference|i2i|not support/i.test(errText);
+    const swapSize = size === '900x1200' && /\bsize\b|resolution|dimension/i.test(errText);
+    if (dropImage || swapSize) {
+      if (dropImage) includeImage = false;
+      if (swapSize) size = '864x1152';
+      resp = await postVolc(size, includeImage);
+    } else {
+      throw mapHttpError(resp.status, errText, req.provider.apiKey, '火山即梦接口');
+    }
+  }
 
   if (!resp.ok) {
     throw mapHttpError(

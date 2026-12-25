@@ -149,6 +149,9 @@ const api: DesktopApi = {
   aiImageGenerateTitles: (input) => call('aiImage:generateTitles', input),
   aiImagePlanSlots: (input) => call('aiImage:planSlots', input),
   aiImageGenerateSlot: (input) => call('aiImage:generateSlot', input),
+  aiImageDistillStyle: (input) => call('aiImage:distillStyle', input),
+  aiImageDistillProductSuite: (input) => call('aiImage:distillProductSuite', input),
+  aiImageCancel: () => call('aiImage:cancel'),
   aiImageCommitProduct: (input) => call('aiImage:commitProduct', input),
   onWorkspaceChanged: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, ws: Parameters<typeof listener>[0]) =>

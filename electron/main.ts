@@ -357,11 +357,15 @@ async function autoEnvCheck() {
   } catch {}
 }
 async function createWindow() {
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const width = Math.max(1200, Math.min(1480, workArea.width - 40));
+  const height = Math.max(760, Math.min(960, workArea.height - 40));
   window = new BrowserWindow({
-    width: 1320,
-    height: 900,
-    minWidth: 1024,
-    minHeight: 680,
+    width,
+    height,
+    minWidth: 1080,
+    minHeight: 700,
+    center: true,
     title: apiDraftPreview ? '电商批量上架助手 · API试用版' : '电商批量上架助手',
     icon: resource('icon.png'),
     backgroundColor: '#f5f5f6',

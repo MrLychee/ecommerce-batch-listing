@@ -1127,7 +1127,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
       <div className="page-heading ai-studio-heading">
         <div>
           <h1>AI 生图工作台</h1>
-          <p>多选平台 + 传产品图 + 写产品说明 → AI 自动生成标题与各平台合规套图，确认后一键上架</p>
+          <p>多选平台 + 实拍图，AI 自动生成合规套图并一键存草稿</p>
         </div>
         <div className="page-actions">
           <div className="ai-provider-select-wrap">
@@ -1665,41 +1665,43 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
               ) : null}
             </div>
 
-            <div className="ai-stage-right">
-              {currentPlatformSlots.length ? (
+            {canvasView !== 'presets' ? (
+              <div className="ai-stage-right">
+                {currentPlatformSlots.length ? (
+                  <button
+                    type="button"
+                    className="button ai-mini-btn"
+                    onClick={() => void handleInsertLocalImage()}
+                    disabled={batchRunning}
+                  >
+                    <ImagePlus size={14} strokeWidth={1.75} />
+                    混排本地图
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="button ai-mini-btn"
-                  onClick={() => void handleInsertLocalImage()}
-                  disabled={batchRunning}
+                  onClick={() => void buildPlan()}
+                  disabled={planning || batchRunning}
                 >
-                  <ImagePlus size={14} strokeWidth={1.75} />
-                  混排本地图
+                  {planning ? (
+                    <LoaderCircle size={14} className="spin" />
+                  ) : (
+                    <RefreshCw size={14} strokeWidth={1.75} />
+                  )}
+                  {slots.length ? '重出分镜' : '生成分镜'}
                 </button>
-              ) : null}
-              <button
-                type="button"
-                className="button ai-mini-btn"
-                onClick={() => void buildPlan()}
-                disabled={planning || batchRunning}
-              >
-                {planning ? (
-                  <LoaderCircle size={14} className="spin" />
-                ) : (
-                  <RefreshCw size={14} strokeWidth={1.75} />
-                )}
-                {slots.length ? '重出分镜' : '生成分镜'}
-              </button>
-              <button
-                type="button"
-                className="button primary ai-mini-btn"
-                onClick={() => void handlePlanAndGenerate()}
-                disabled={planning || batchRunning}
-              >
-                <Sparkles size={14} strokeWidth={1.75} />
-                一键生成标题与套图
-              </button>
-            </div>
+                <button
+                  type="button"
+                  className="button primary ai-mini-btn"
+                  onClick={() => void handlePlanAndGenerate()}
+                  disabled={planning || batchRunning}
+                >
+                  <Sparkles size={14} strokeWidth={1.75} />
+                  一键生成标题与套图
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {/* 当前平台 AI 标题栏（已出分镜或标题时显示，随手可改） */}
@@ -1753,7 +1755,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                     <div className="button-group" style={{ flexShrink: 0 }}>
                       <button
                         type="button"
-                        className="button primary small"
+                        className="button small"
                         disabled={distillingStyle || distillingSuite || batchRunning}
                         onClick={() => openDistillModal('auto')}
                       >
@@ -1918,13 +1920,6 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                               <div className="ai-preset-gallery-title">{preset.name}</div>
                               <p className="ai-preset-gallery-desc">{preset.desc}</p>
                               <div className="ai-preset-gallery-actions">
-                                <button
-                                  type="button"
-                                  className={`button small ${picked ? '' : 'primary'}`}
-                                  onClick={() => togglePresetPick(preset)}
-                                >
-                                  {picked ? '移出组合' : '选入组合'}
-                                </button>
                                 <button
                                   type="button"
                                   className="button small ghost"

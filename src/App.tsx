@@ -710,7 +710,7 @@ export default function App() {
                         : extReady
                           ? '扩展浏览器已连接'
                           : bitStatus || browserStatus
-                            ? '比特浏览器未启动'
+                            ? '比特浏览器（可选）'
                             : '本机工作空间'}
                   </span>
                   <ChevronRight size={14} strokeWidth={1.75} className="local-chevron" />
@@ -718,7 +718,7 @@ export default function App() {
                 <p>
                   {bitReady
                     ? `免扩展直连 · ${chromeCount} 个 Chrome 窗口`
-                    : '启动比特浏览器后免扩展多店并发'}
+                    : '未启动 · 点击配置免扩展多店并发'}
                 </p>
               </button>
             );

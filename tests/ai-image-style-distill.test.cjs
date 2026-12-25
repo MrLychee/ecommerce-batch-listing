@@ -14,12 +14,29 @@ const TINY_PNG = Buffer.from(
   'base64',
 );
 
-test('parseDistilledStyleReply 支持提取 JSON 代码块并自动补齐缺失占位符', () => {
+test('parseDistilledStyleReply 执行结构化证据提取、主体泄漏清洗与空洞词过滤', () => {
   const parsed = parseDistilledStyleReply(
-    '```json\n{"name":"奶油洞石棚拍","tag":"保真首图","desc":"暖调奶油光影与洞石台面","prompt":"极简奶油洞石台面，自然柔光，4K商业摄影"}\n```',
+    '```json\n' +
+      JSON.stringify({
+        name: '奶油洞石棚拍',
+        desc: '暖调奶油光影与洞石台面，呈现极致高级感',
+        visualAnchors: ['某品牌香水瓶居中占画面75%', '正面平视，四周留白20%'],
+        lighting: '左侧45度柔和自然光，底部柔和接触阴影，8K masterpiece',
+        backdrop: '浅米色洞石台面搭配虚化绿叶，无某品牌香水瓶杂物',
+        palette: ['奶油白', '浅暖灰'],
+        layoutZone: '顶部预留15%干净留白区',
+        strippedEntities: ['某品牌香水瓶', '某品牌'],
+      }) +
+      '\n```',
+    'detail',
   );
-  assert.equal(parsed.name, '奶油洞石棚拍');
-  assert.equal(parsed.tag, '保真首图');
+  assert.equal(parsed.slotKind, 'detail');
+  assert.equal(parsed.tag, '详情模板');
+  // 主体泄漏词与空洞堆砌词应被清洗
+  assert.equal(parsed.prompt.includes('某品牌香水瓶'), false);
+  assert.equal(/masterpiece|8K|极致高级感/i.test(parsed.prompt), false);
+  assert.ok(parsed.prompt.includes('构图锚点'));
+  assert.ok(parsed.prompt.includes('3:4竖版电商详情页'));
   assert.ok(parsed.prompt.includes('{{product}}'));
   assert.ok(parsed.prompt.includes('{{sellingPoints}}'));
 });

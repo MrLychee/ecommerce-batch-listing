@@ -1,14 +1,23 @@
 export type AiPromptPresetCategory = 'hero' | 'selling' | 'apparel' | 'beauty' | 'food' | 'tech';
+export type AiPromptSlotKind = 'hero' | 'carousel' | 'detail';
 
 export type AiImagePromptPreset = {
   id: string;
   name: string;
   category: AiPromptPresetCategory;
+  /** 模板所属图位池：主图(首图) / 轮播图 / 详情图 */
+  slotKind: AiPromptSlotKind;
   tag: string;
   desc: string;
   prompt: string;
   previewUrl?: string;
   builtin?: boolean;
+};
+
+export const AI_PROMPT_SLOT_KIND_LABELS: Record<AiPromptSlotKind, string> = {
+  hero: '主图模板（首图）',
+  carousel: '轮播图模板（主图2~5）',
+  detail: '详情图模板（竖屏）',
 };
 
 export const AI_PROMPT_PRESET_CATEGORY_LABELS: Record<AiPromptPresetCategory | 'all' | 'custom', string> = {
@@ -31,6 +40,7 @@ export const BUILTIN_AI_IMAGE_PROMPT_PRESETS: readonly AiImagePromptPreset[] = [
     id: 'lock_luxury_studio',
     name: '原图锁形 · 轻奢棚拍',
     category: 'hero',
+    slotKind: 'hero',
     tag: '保真首图',
     desc: '100% 锁定实拍外观与标签文字，只换高级棚拍光影与柔和留白背景',
     builtin: true,
@@ -41,6 +51,7 @@ export const BUILTIN_AI_IMAGE_PROMPT_PRESETS: readonly AiImagePromptPreset[] = [
     id: 'pure_white_packshot',
     name: '极简纯白底合规主图',
     category: 'hero',
+    slotKind: 'hero',
     tag: '合规白底',
     desc: '纯白 #FFFFFF 背景 + 底部自然接触阴影，适配淘宝/天猫/拼多多白底图',
     builtin: true,
@@ -51,7 +62,8 @@ export const BUILTIN_AI_IMAGE_PROMPT_PRESETS: readonly AiImagePromptPreset[] = [
     id: 'ecom_selling_infographic',
     name: '电商核心卖点信息图',
     category: 'selling',
-    tag: '主图4-5/详情',
+    slotKind: 'carousel',
+    tag: '卖点轮播',
     desc: '产品居中放大 + 模块化卖点引线结构，适合展示核心参数与利益点',
     builtin: true,
     prompt:
@@ -61,6 +73,7 @@ export const BUILTIN_AI_IMAGE_PROMPT_PRESETS: readonly AiImagePromptPreset[] = [
     id: 'exploded_3d_structure',
     name: '3D 爆炸结构 / 材质剖面',
     category: 'selling',
+    slotKind: 'carousel',
     tag: '高客单拆解',
     desc: '悬浮多层爆炸拆解视图，直观展现内部构造、多层材质或核心组件',
     builtin: true,
@@ -71,6 +84,7 @@ export const BUILTIN_AI_IMAGE_PROMPT_PRESETS: readonly AiImagePromptPreset[] = [
     id: 'split_comparison',
     name: '同款多场景四宫格',
     category: 'selling',
+    slotKind: 'carousel',
     tag: '2×2场景宫格',
     desc: '同一产品外观锁死，自动生成 4 种不同氛围/季节场景的 2×2 高级宫格大片',
     builtin: true,
@@ -81,6 +95,7 @@ export const BUILTIN_AI_IMAGE_PROMPT_PRESETS: readonly AiImagePromptPreset[] = [
     id: 'giftbox_family_set',
     name: '礼盒套装 / 家族陈列',
     category: 'beauty',
+    slotKind: 'carousel',
     tag: '多件套/送礼',
     desc: '开盒仪式感与同系列组合陈列，提升客单价与品牌高级感',
     builtin: true,
@@ -91,6 +106,7 @@ export const BUILTIN_AI_IMAGE_PROMPT_PRESETS: readonly AiImagePromptPreset[] = [
     id: 'apparel_lookbook',
     name: '品牌视觉画册 / 网格',
     category: 'apparel',
+    slotKind: 'detail',
     tag: '服饰/鞋包画册',
     desc: '高级杂志感品牌视觉画册拼版，暖调自然光凸显服饰鞋包质感与格调',
     builtin: true,
@@ -101,6 +117,7 @@ export const BUILTIN_AI_IMAGE_PROMPT_PRESETS: readonly AiImagePromptPreset[] = [
     id: 'apparel_craft_detail',
     name: '质地与使用感九宫格',
     category: 'beauty',
+    slotKind: 'detail',
     tag: '3×3质感网格',
     desc: '极简奶油暖调 3×3 九宫格，同时呈现产品静物、材质/膏体微距与使用体验',
     builtin: true,
@@ -111,6 +128,7 @@ export const BUILTIN_AI_IMAGE_PROMPT_PRESETS: readonly AiImagePromptPreset[] = [
     id: 'food_macro_appetizing',
     name: '食品饮品分层悬浮摄影',
     category: 'food',
+    slotKind: 'carousel',
     tag: '分层微距',
     desc: '干净白底/浅底分层悬浮拆解，直观展示原料层次、新鲜冰感与食欲光泽',
     builtin: true,
@@ -121,6 +139,7 @@ export const BUILTIN_AI_IMAGE_PROMPT_PRESETS: readonly AiImagePromptPreset[] = [
     id: 'tech_rim_light_poster',
     name: '3C/家电核心功能详情板',
     category: 'tech',
+    slotKind: 'detail',
     tag: '功能+细节板',
     desc: '模块化电商详情图布局，集中展示核心功能实拍、匠心细节与使用步骤',
     builtin: true,
@@ -172,6 +191,8 @@ export function loadCustomAiPromptPresets(storage?: Pick<Storage, 'getItem'>): A
         id: item.id,
         name: item.name.trim().slice(0, 40),
         category: item.category || 'hero',
+        slotKind:
+          item.slotKind === 'carousel' || item.slotKind === 'detail' ? item.slotKind : 'hero',
         tag: (item.tag || '自定义').slice(0, 16),
         desc: (item.desc || '用户自定义收藏的电商提示词模板').slice(0, 80),
         prompt: item.prompt.trim(),
@@ -184,7 +205,14 @@ export function loadCustomAiPromptPresets(storage?: Pick<Storage, 'getItem'>): A
 }
 
 export function saveCustomAiPromptPreset(
-  input: { name: string; prompt: string; tag?: string; desc?: string; previewUrl?: string },
+  input: {
+    name: string;
+    prompt: string;
+    slotKind?: AiPromptSlotKind;
+    tag?: string;
+    desc?: string;
+    previewUrl?: string;
+  },
   storage?: Pick<Storage, 'getItem' | 'setItem'>,
 ): AiImagePromptPreset[] {
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
@@ -195,11 +223,14 @@ export function saveCustomAiPromptPreset(
   if (!name) throw new Error('请填写自定义模板名称');
   if (!prompt) throw new Error('提示词内容不能为空');
   const existing = loadCustomAiPromptPresets(store);
+  const slotKind: AiPromptSlotKind =
+    input.slotKind === 'carousel' || input.slotKind === 'detail' ? input.slotKind : 'hero';
   const nextItem: AiImagePromptPreset = {
     id: `custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     name,
-    category: 'hero',
-    tag: String(input.tag || '自定义').trim().slice(0, 16) || '自定义',
+    category: slotKind === 'detail' ? 'selling' : 'hero',
+    slotKind,
+    tag: String(input.tag || AI_PROMPT_SLOT_KIND_LABELS[slotKind].slice(0, 4)).trim().slice(0, 16),
     desc: String(input.desc || '自定义收藏模板').trim().slice(0, 80),
     prompt,
     ...(input.previewUrl ? { previewUrl: input.previewUrl } : {}),

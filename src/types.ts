@@ -688,11 +688,24 @@ export interface DesktopApi {
   aiImageGenerateSlot(
     input: AiImageGenerateSlotRequest,
   ): Promise<{ asset: Asset; durationMs: number }>;
-  aiImageDistillStyle(input: { assetId: string; hintName?: string }): Promise<{
+  aiImageDistillStyle(input: {
+    assetId: string;
+    slotKind?: 'hero' | 'carousel' | 'detail';
+    hintName?: string;
+  }): Promise<{
+    slotKind: 'hero' | 'carousel' | 'detail';
     name: string;
     tag: string;
     desc: string;
     prompt: string;
+    spec?: {
+      visualAnchors: string[];
+      lighting: string;
+      backdrop: string;
+      palette: string[];
+      layoutZone: string;
+      strippedEntities: string[];
+    };
     asset: Asset;
   }>;
   aiImageDistillProductSuite(input: { productId: string }): Promise<{

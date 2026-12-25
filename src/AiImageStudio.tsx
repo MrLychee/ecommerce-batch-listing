@@ -21,6 +21,7 @@ import { PLATFORM_ORDER, platformMeta, type PlatformId } from './platforms';
 import { AI_IMAGE_TEMPLATE_LABELS, detectAiImageTemplate } from './ai-image-template';
 import {
   AI_PROMPT_PRESET_CATEGORY_LABELS,
+  AI_PROMPT_SLOT_KIND_LABELS,
   BUILTIN_AI_IMAGE_PROMPT_PRESETS,
   deleteCustomAiPromptPreset,
   deleteCustomAiSuitePreset,
@@ -31,6 +32,7 @@ import {
   saveCustomAiSuitePreset,
   type AiImagePromptPreset,
   type AiPromptPresetCategory,
+  type AiPromptSlotKind,
   type CustomAiSuitePreset,
 } from './ai-image-prompt-presets';
 import { AI_PROMPT_PRESET_PREVIEW_URLS } from './ai-image-preset-previews';
@@ -131,6 +133,17 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
     loadCustomAiPromptPresets(),
   );
   const [presetFilter, setPresetFilter] = useState<AiPromptPresetCategory | 'all' | 'custom'>('all');
+  const [galleryPool, setGalleryPool] = useState<AiPromptSlotKind | 'all'>('hero');
+  const [pickedHeroId, setPickedHeroId] = useState<string>('lock_luxury_studio');
+  const [pickedCarouselIds, setPickedCarouselIds] = useState<string[]>([
+    'ecom_selling_infographic',
+    'split_comparison',
+  ]);
+  const [pickedDetailIds, setPickedDetailIds] = useState<string[]>([
+    'apparel_craft_detail',
+    'tech_rim_light_poster',
+  ]);
+  const [distillTargetPool, setDistillTargetPool] = useState<AiPromptSlotKind>('hero');
   const [savingPresetOpen, setSavingPresetOpen] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
 
@@ -362,7 +375,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
       return;
     }
     if (mode === 'distill') {
-      void handleDistillStyle(asset);
+      void handleDistillStyle(asset, distillTargetPool);
     }
   };
 
@@ -378,25 +391,46 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
     }
   };
 
-  const handleDistillStyle = async (existingAsset?: Asset) => {
+  const handleDistillStyle = async (existingAsset?: Asset, targetKind?: AiPromptSlotKind) => {
     if (distillingStyle) return;
     setError('');
     try {
       const target = existingAsset ?? (await window.desktop.aiImagePickLocalResult());
       if (!target) return;
+      const slotKind: AiPromptSlotKind =
+        targetKind || (galleryPool === 'all' ? 'hero' : galleryPool);
       setDistillingStyle(true);
-      const distilled = await window.desktop.aiImageDistillStyle({ assetId: target.id });
+      const distilled = await window.desktop.aiImageDistillStyle({
+        assetId: target.id,
+        slotKind,
+      });
       const next = saveCustomAiPromptPreset({
         name: distilled.name,
         prompt: distilled.prompt,
+        slotKind: distilled.slotKind,
         tag: distilled.tag,
         desc: distilled.desc,
         previewUrl: distilled.asset.url || target.url,
       });
       setCustomPresets(next);
+      const created = next[0];
+      if (created) {
+        if (slotKind === 'hero') setPickedHeroId(created.id);
+        else if (slotKind === 'carousel') {
+          setPickedCarouselIds((prev) =>
+            prev.includes(created.id) ? prev : [...prev, created.id],
+          );
+        } else {
+          setPickedDetailIds((prev) =>
+            prev.includes(created.id) ? prev : [...prev, created.id],
+          );
+        }
+      }
       setCanvasView('presets');
-      setPresetFilter('custom');
-      onNotice(`已从参考图蒸馏出「${distilled.name}」并存入我的收藏，可直接套用到任意商品`);
+      setGalleryPool(slotKind);
+      onNotice(
+        `已按「${AI_PROMPT_SLOT_KIND_LABELS[slotKind]}」蒸馏出「${distilled.name}」并自动加入下方组合栏`,
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -724,17 +758,20 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
 
   const handleSaveCustomPreset = (slot: StudioSlotState) => {
     try {
+      const slotKind: AiPromptSlotKind =
+        slot.group === 'detail' ? 'detail' : slot.role.includes('首图') ? 'hero' : 'carousel';
       const next = saveCustomAiPromptPreset({
         name: newPresetName,
         prompt: slot.prompt,
-        tag: slot.group === 'detail' ? '详情模板' : '主图模板',
+        slotKind,
+        tag: slot.group === 'detail' ? '详情模板' : slotKind === 'hero' ? '主图模板' : '轮播模板',
         previewUrl: slot.asset?.url,
       });
       setCustomPresets(next);
       setNewPresetName('');
       setSavingPresetOpen(false);
       setPresetFilter('custom');
-      onNotice('已收藏到「我的提示词模板」，后续可一键复用');
+      onNotice(`已收藏到「${AI_PROMPT_SLOT_KIND_LABELS[slotKind]}」，可在模板画廊自由组合`);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -742,6 +779,139 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
 
   const handleDeleteCustomPreset = (presetId: string) => {
     setCustomPresets(deleteCustomAiPromptPreset(presetId));
+    if (pickedHeroId === presetId) setPickedHeroId('');
+    setPickedCarouselIds((prev) => prev.filter((id) => id !== presetId));
+    setPickedDetailIds((prev) => prev.filter((id) => id !== presetId));
+  };
+
+  const allPresetsMerged = useMemo(
+    () => [...customPresets, ...BUILTIN_AI_IMAGE_PROMPT_PRESETS],
+    [customPresets],
+  );
+
+  const galleryPoolPresets = useMemo(() => {
+    if (galleryPool === 'all') return allPresetsMerged;
+    return allPresetsMerged.filter((p) => p.slotKind === galleryPool);
+  }, [allPresetsMerged, galleryPool]);
+
+  const isPresetPicked = (preset: AiImagePromptPreset) => {
+    if (preset.slotKind === 'hero') return pickedHeroId === preset.id;
+    if (preset.slotKind === 'carousel') return pickedCarouselIds.includes(preset.id);
+    return pickedDetailIds.includes(preset.id);
+  };
+
+  const togglePresetPick = (preset: AiImagePromptPreset) => {
+    if (preset.slotKind === 'hero') {
+      setPickedHeroId((prev) => (prev === preset.id ? '' : preset.id));
+    } else if (preset.slotKind === 'carousel') {
+      setPickedCarouselIds((prev) =>
+        prev.includes(preset.id) ? prev.filter((x) => x !== preset.id) : [...prev, preset.id],
+      );
+    } else {
+      setPickedDetailIds((prev) =>
+        prev.includes(preset.id) ? prev.filter((x) => x !== preset.id) : [...prev, preset.id],
+      );
+    }
+  };
+
+  const buildSlotsFromPickedCombination = async (autoGenerate = false) => {
+    const byId = new Map(allPresetsMerged.map((p) => [p.id, p]));
+    const heroPreset = pickedHeroId ? byId.get(pickedHeroId) : undefined;
+    const carouselPresets = pickedCarouselIds
+      .map((id) => byId.get(id))
+      .filter((p): p is AiImagePromptPreset => Boolean(p));
+    const detailPresets = pickedDetailIds
+      .map((id) => byId.get(id))
+      .filter((p): p is AiImagePromptPreset => Boolean(p));
+
+    const totalPicked = (heroPreset ? 1 : 0) + carouselPresets.length + detailPresets.length;
+    if (!totalPicked) {
+      setError('请先在上方模板池至少勾选 1 个主图、轮播图或详情图模板');
+      return;
+    }
+    if (!productDescription.trim() && !refAssets.length) {
+      setError('请先在左侧上传新品实拍图或写几句「产品说明」，再按组合生成分镜');
+      return;
+    }
+    setError('');
+    const nextTitles: Partial<Record<PlatformId, string>> = { ...platformTitles };
+    const fallbackName =
+      productDescription.trim().split(/\r?\n/)[0]?.slice(0, 30) || '当前商品';
+    const sellingPoints = productDescription.trim().replace(/\s+/g, ' ').slice(0, 120);
+
+    const builtSlots: StudioSlotState[] = [];
+    for (const pf of selectedPlatforms) {
+      const title = nextTitles[pf]?.trim() || fallbackName;
+      nextTitles[pf] = title;
+      if (heroPreset) {
+        builtSlots.push({
+          id: `${pf}_combo_hero_1`,
+          platform: pf,
+          group: 'main',
+          role: `首图 · ${heroPreset.name}`,
+          aspectRatio: '1:1',
+          targetWidth: 800,
+          targetHeight: 800,
+          copyText: '',
+          prompt: renderAiImagePromptPreset(heroPreset.prompt, {
+            productName: title,
+            sellingPoints,
+          }),
+          enabled: true,
+          status: 'planned',
+        });
+      }
+      carouselPresets.forEach((preset, idx) => {
+        builtSlots.push({
+          id: `${pf}_combo_carousel_${idx + 1}`,
+          platform: pf,
+          group: 'main',
+          role: `轮播 ${idx + 2} · ${preset.name}`,
+          aspectRatio: '1:1',
+          targetWidth: 800,
+          targetHeight: 800,
+          copyText: '',
+          prompt: renderAiImagePromptPreset(preset.prompt, {
+            productName: title,
+            sellingPoints,
+          }),
+          enabled: true,
+          status: 'planned',
+        });
+      });
+      detailPresets.forEach((preset, idx) => {
+        builtSlots.push({
+          id: `${pf}_combo_detail_${idx + 1}`,
+          platform: pf,
+          group: 'detail',
+          role: `详情 ${idx + 1} · ${preset.name}`,
+          aspectRatio: '3:4',
+          targetWidth: 900,
+          targetHeight: 1200,
+          copyText: '',
+          prompt: renderAiImagePromptPreset(preset.prompt, {
+            productName: title,
+            sellingPoints,
+          }),
+          enabled: true,
+          status: 'planned',
+        });
+      });
+    }
+
+    setPlatformTitles(nextTitles);
+    setSlots(builtSlots);
+    slotsRef.current = builtSlots;
+    setActivePlatform(selectedPlatforms[0]);
+    setActiveTab('all');
+    setCanvasView('gallery');
+    setDrawerSlotId(builtSlots[0]?.id || null);
+    onNotice(
+      `已按你的积木组合（主图 ${heroPreset ? 1 : 0} + 轮播 ${carouselPresets.length} + 详情 ${detailPresets.length}）生成 ${builtSlots.length} 张分镜`,
+    );
+    if (autoGenerate) {
+      await runBatch(builtSlots);
+    }
   };
 
   const filteredPromptPresets = useMemo(() => {
@@ -1491,9 +1661,9 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                 <div className="ai-preset-gallery">
                   <div className="ai-preset-gallery-head">
                     <div>
-                      <h3>精选电商出图模板画廊</h3>
+                      <h3>分池蒸馏 & 积木组合模板画廊</h3>
                       <p>
-                        离线内置 10 套高转化商业模板（带原图锁形保真约束）+ 我的收藏；点图放大预览，点按钮一键套用。
+                        主图、轮播图、详情图各蒸各的（结构化提取视觉锚点与光影，自动剥离原商品），像点菜一样自由勾选组合出全套分镜。
                       </p>
                     </div>
                     <div className="button-group" style={{ flexShrink: 0 }}>
@@ -1502,23 +1672,28 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                           <button
                             type="button"
                             className="button primary small"
-                            disabled={distillingSuite || distillingStyle || batchRunning}
-                            onClick={() => openLibraryStylePicker('suite')}
+                            disabled={distillingStyle || distillingSuite || batchRunning}
+                            onClick={() => {
+                              setDistillTargetPool(galleryPool === 'all' ? 'hero' : galleryPool);
+                              openLibraryStylePicker('distill');
+                            }}
                           >
-                            {distillingSuite ? (
+                            {distillingStyle ? (
                               <LoaderCircle size={13} className="spin" />
                             ) : (
                               <Sparkles size={13} strokeWidth={1.75} />
                             )}
-                            {distillingSuite ? '正在整套蒸馏…' : '整款商品套图蒸馏'}
+                            {distillingStyle
+                              ? '正在结构化蒸馏…'
+                              : `从商品库蒸馏→${galleryPool === 'carousel' ? '轮播池' : galleryPool === 'detail' ? '详情池' : '主图池'}`}
                           </button>
                           <button
                             type="button"
                             className="button small"
                             disabled={distillingSuite || distillingStyle || batchRunning}
-                            onClick={() => openLibraryStylePicker('distill')}
+                            onClick={() => openLibraryStylePicker('suite')}
                           >
-                            单图蒸馏(商品库)
+                            {distillingSuite ? '整套蒸馏中…' : '整款一键蒸馏'}
                           </button>
                         </>
                       ) : null}
@@ -1526,14 +1701,61 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                         type="button"
                         className="button small"
                         disabled={distillingSuite || distillingStyle || batchRunning}
-                        onClick={() => void handleDistillStyle()}
+                        onClick={() =>
+                          void handleDistillStyle(
+                            undefined,
+                            galleryPool === 'all' ? 'hero' : galleryPool,
+                          )
+                        }
                       >
-                        {distillingStyle ? (
-                          <LoaderCircle size={13} className="spin" />
-                        ) : (
-                          <Wand2 size={13} strokeWidth={1.75} />
-                        )}
-                        {distillingStyle ? '正在蒸馏…' : '+ 本地单图蒸馏'}
+                        <Wand2 size={13} strokeWidth={1.75} />
+                        + 本地图蒸馏
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 积木组合快捷栏 */}
+                  <div className="ai-combo-bar">
+                    <div className="ai-combo-summary">
+                      <strong>当前已选积木组合：</strong>
+                      <span className={`ai-combo-pill ${pickedHeroId ? 'on' : ''}`}>
+                        主图 {pickedHeroId ? 1 : 0}
+                      </span>
+                      <span className={`ai-combo-pill ${pickedCarouselIds.length ? 'on' : ''}`}>
+                        轮播 {pickedCarouselIds.length}
+                      </span>
+                      <span className={`ai-combo-pill ${pickedDetailIds.length ? 'on' : ''}`}>
+                        详情 {pickedDetailIds.length}
+                      </span>
+                    </div>
+                    <div className="button-group">
+                      <button
+                        type="button"
+                        className="button small ghost"
+                        onClick={() => {
+                          setPickedHeroId('');
+                          setPickedCarouselIds([]);
+                          setPickedDetailIds([]);
+                        }}
+                      >
+                        清空
+                      </button>
+                      <button
+                        type="button"
+                        className="button small"
+                        disabled={planning || batchRunning}
+                        onClick={() => void buildSlotsFromPickedCombination(false)}
+                      >
+                        按组合出分镜
+                      </button>
+                      <button
+                        type="button"
+                        className="button small primary"
+                        disabled={planning || batchRunning}
+                        onClick={() => void buildSlotsFromPickedCombination(true)}
+                      >
+                        <Sparkles size={13} strokeWidth={1.75} />
+                        按组合一键生图
                       </button>
                     </div>
                   </div>
@@ -1590,25 +1812,33 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                   ) : null}
                   <div className="ai-preset-tabs" style={{ marginBottom: 14 }}>
                     {(
-                      ['all', 'custom', 'hero', 'selling', 'apparel', 'beauty', 'food', 'tech'] as const
-                    ).map((cat) => (
+                      [
+                        ['hero', `主图模板 · 单选 (${allPresetsMerged.filter((p) => p.slotKind === 'hero').length})`],
+                        ['carousel', `轮播图模板 · 多选 (${allPresetsMerged.filter((p) => p.slotKind === 'carousel').length})`],
+                        ['detail', `详情图模板 · 多选 (${allPresetsMerged.filter((p) => p.slotKind === 'detail').length})`],
+                        ['all', `全部模板 (${allPresetsMerged.length})`],
+                      ] as const
+                    ).map(([poolKey, label]) => (
                       <button
-                        key={cat}
+                        key={poolKey}
                         type="button"
-                        className={`ai-preset-tab ${presetFilter === cat ? 'active' : ''}`}
-                        onClick={() => setPresetFilter(cat)}
+                        className={`ai-preset-tab ${galleryPool === poolKey ? 'active' : ''}`}
+                        onClick={() => setGalleryPool(poolKey)}
                       >
-                        {AI_PROMPT_PRESET_CATEGORY_LABELS[cat]}
-                        {cat === 'custom' && customPresets.length ? ` (${customPresets.length})` : ''}
+                        {label}
                       </button>
                     ))}
                   </div>
-                  {filteredPromptPresets.length ? (
+                  {galleryPoolPresets.length ? (
                     <div className="ai-preset-gallery-grid">
-                      {filteredPromptPresets.map((preset) => {
+                      {galleryPoolPresets.map((preset) => {
                         const imgUrl = presetPreviewOf(preset);
+                        const picked = isPresetPicked(preset);
                         return (
-                          <div key={preset.id} className="ai-preset-gallery-card">
+                          <div
+                            key={preset.id}
+                            className={`ai-preset-gallery-card ${picked ? 'picked' : ''}`}
+                          >
                             <div
                               className="ai-preset-gallery-thumb"
                               onClick={() => setPreviewPreset(preset)}
@@ -1619,10 +1849,26 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                               ) : (
                                 <div className="ai-preset-gallery-placeholder">
                                   <Sparkles size={20} />
-                                  <span>自定义提示词</span>
+                                  <span>蒸馏模板</span>
                                 </div>
                               )}
                               <span className="ai-preset-gallery-badge">{preset.tag}</span>
+                              <button
+                                type="button"
+                                className={`ai-preset-pick-btn ${picked ? 'picked' : ''}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  togglePresetPick(preset);
+                                }}
+                              >
+                                {picked ? (
+                                  <>
+                                    <Check size={12} strokeWidth={2.5} /> 已选入组合
+                                  </>
+                                ) : (
+                                  '+ 选入组合'
+                                )}
+                              </button>
                             </div>
                             <div className="ai-preset-gallery-info">
                               <div className="ai-preset-gallery-title">{preset.name}</div>
@@ -1630,15 +1876,10 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                               <div className="ai-preset-gallery-actions">
                                 <button
                                   type="button"
-                                  className="button small primary"
-                                  disabled={planning || batchRunning}
-                                  onClick={() => void applyPromptPresetFromGallery(preset)}
+                                  className={`button small ${picked ? '' : 'primary'}`}
+                                  onClick={() => togglePresetPick(preset)}
                                 >
-                                  {drawerSlotId
-                                    ? '套用到当前图位'
-                                    : currentPlatformSlots.length
-                                      ? '套用到主图 1'
-                                      : '以此模板出分镜'}
+                                  {picked ? '移出组合' : '选入组合'}
                                 </button>
                                 <button
                                   type="button"
@@ -1664,7 +1905,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                     </div>
                   ) : (
                     <div className="ai-preset-empty" style={{ padding: '24px 8px', textAlign: 'center' }}>
-                      暂无自定义收藏模板。可在分镜微调抽屉中点「+ 存为我的模板」收藏常用提示词。
+                      本池暂无模板，可点右上角「从商品库蒸馏」或「+ 本地图蒸馏」沉淀专属模板。
                     </div>
                   )}
                 </div>

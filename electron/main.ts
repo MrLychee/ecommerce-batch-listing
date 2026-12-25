@@ -1667,8 +1667,10 @@ else {
       handler('aiImage:generateSlot', (input: AiImageGenerateSlotRequest) =>
         aiImageService.generateSlot(input),
       );
-      handler('aiImage:distillStyle', (input: { assetId: string; hintName?: string }) =>
-        aiImageService.distillStyle(input),
+      handler(
+        'aiImage:distillStyle',
+        (input: { assetId: string; slotKind?: 'hero' | 'carousel' | 'detail'; hintName?: string }) =>
+          aiImageService.distillStyle(input),
       );
       handler('aiImage:distillProductSuite', (input: { productId: string }) =>
         aiImageService.distillProductSuite(input),

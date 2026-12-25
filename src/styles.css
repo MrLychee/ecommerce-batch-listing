@@ -8173,8 +8173,49 @@ button.collection-thumbnail:hover {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
+.settings-support-collapsible {
+  border-top: 1px solid var(--rule);
+}
+
 .settings-support-row {
   align-items: center;
+  border-top: none !important;
+}
+
+.settings-support-toggle {
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease;
+}
+
+.settings-support-toggle:hover {
+  background: #fafbfc;
+}
+
+.settings-support-chevron {
+  transition: transform 0.18s ease;
+}
+
+.settings-support-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.settings-support-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 20px 16px 68px;
+}
+
+.settings-support-panel-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-support-panel-copy .quiet-note {
+  margin: 0;
+  line-height: 1.6;
 }
 
 .settings-coffee-thumb {

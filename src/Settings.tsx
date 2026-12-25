@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Coffee,
   Copy,
   Download,
@@ -71,6 +72,7 @@ export function Settings({
   const [mcpCopied, setMcpCopied] = useState(false);
   const [promptCopied, setPromptCopied] = useState(false);
   const [mcpShowConfig, setMcpShowConfig] = useState(false);
+  const [coffeeOpen, setCoffeeOpen] = useState(false);
   const [coffeeQrOpen, setCoffeeQrOpen] = useState(false);
   const [maxConcurrentShops, setMaxConcurrentShops] = useState<number>(3);
   const [concurrencySaving, setConcurrencySaving] = useState(false);
@@ -622,32 +624,74 @@ export function Settings({
               </div>
             </div>
 
-            <div className="settings-row settings-support-row">
-              <span className="settings-icon" aria-hidden="true">
-                <Coffee size={16} strokeWidth={1.75} />
-              </span>
-              <div className="settings-copy">
-                <div className="settings-title-line">
-                  <h3>请作者喝杯咖啡</h3>
-                  <span className="settings-badge neutral">自愿赞赏</span>
+            <div className={`settings-support-collapsible ${coffeeOpen ? 'is-open' : ''}`}>
+              <div
+                className="settings-row settings-support-row settings-support-toggle"
+                role="button"
+                tabIndex={0}
+                aria-expanded={coffeeOpen}
+                onClick={() => setCoffeeOpen((v) => !v)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setCoffeeOpen((v) => !v);
+                  }
+                }}
+              >
+                <span className="settings-icon" aria-hidden="true">
+                  <Coffee size={16} strokeWidth={1.75} />
+                </span>
+                <div className="settings-copy">
+                  <div className="settings-title-line">
+                    <h3>请作者喝杯咖啡</h3>
+                    <span className="settings-badge neutral">自愿赞赏</span>
+                  </div>
+                  <p className="quiet-note">
+                    {coffeeOpen
+                      ? '如果本工具帮你省下了做图、整理规格和逐店铺货的时间，欢迎去 GitHub 点个 Star，也可以打开支付宝扫一扫请作者喝杯咖啡。'
+                      : '支持项目持续维护与适配更多平台和类目（点击展开）'}
+                  </p>
                 </div>
-                <p className="quiet-note">
-                  如果本工具帮你省下了做图、整理规格和逐店铺货的时间，欢迎去 GitHub 点个
-                  Star，也可以打开支付宝扫一扫请作者喝杯咖啡，支持项目持续维护与适配更多平台和类目。
-                </p>
-                <p className="settings-meta-mono">点击右侧赞赏码可查看大图 · 感谢支持</p>
+                <div className="settings-actions">
+                  <button
+                    className="button"
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCoffeeOpen((v) => !v);
+                    }}
+                    aria-expanded={coffeeOpen}
+                  >
+                    {coffeeOpen ? '收起' : '展开赞赏'}
+                    <ChevronDown
+                      size={14}
+                      strokeWidth={1.75}
+                      className={`settings-support-chevron ${coffeeOpen ? 'is-open' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
               </div>
-              <div className="settings-actions">
-                <button
-                  className="settings-coffee-thumb"
-                  onClick={() => setCoffeeQrOpen(true)}
-                  type="button"
-                  aria-label="放大查看支付宝赞赏码"
-                  title="点击放大查看支付宝赞赏码"
-                >
-                  <img src={alipayCoffeeQr} alt="支付宝赞赏码 · 请作者喝杯咖啡" />
-                </button>
-              </div>
+
+              {coffeeOpen ? (
+                <div className="settings-support-panel">
+                  <div className="settings-support-panel-copy">
+                    <p className="quiet-note">
+                      打开支付宝扫一扫即可赞赏，完全自愿。每一份支持都会用于持续维护与适配更多电商平台和类目。
+                    </p>
+                    <p className="settings-meta-mono">点击右侧赞赏码可查看大图 · 感谢支持</p>
+                  </div>
+                  <button
+                    className="settings-coffee-thumb"
+                    onClick={() => setCoffeeQrOpen(true)}
+                    type="button"
+                    aria-label="放大查看支付宝赞赏码"
+                    title="点击放大查看支付宝赞赏码"
+                  >
+                    <img src={alipayCoffeeQr} alt="支付宝赞赏码 · 请作者喝杯咖啡" />
+                  </button>
+                </div>
+              ) : null}
             </div>
           </article>
         </div>

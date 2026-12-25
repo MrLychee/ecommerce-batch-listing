@@ -1388,58 +1388,6 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                 ))}
               </div>
             ) : null}
-
-            <div className="ai-style-ref-box">
-              {styleRefAsset ? (
-                <div className="ai-style-ref-active">
-                  <img src={styleRefAsset.url} alt="风格参考图" />
-                  <div className="ai-style-ref-meta">
-                    <strong>双图复刻已开启</strong>
-                    <span>锁实拍图外观 · 抄此图光影构图</span>
-                    <div className="ai-style-ref-btns">
-                      <button
-                        type="button"
-                        className="button ghost small"
-                        disabled={distillingStyle || batchRunning}
-                        onClick={() => void handleDistillStyle(styleRefAsset)}
-                      >
-                        {distillingStyle ? '蒸馏中…' : '蒸馏为模板'}
-                      </button>
-                      <button
-                        type="button"
-                        className="button ghost small"
-                        disabled={batchRunning}
-                        onClick={() => setStyleRefAsset(null)}
-                      >
-                        移除
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="ai-style-ref-trigger-row">
-                  <button
-                    type="button"
-                    className="ai-style-ref-trigger"
-                    disabled={batchRunning}
-                    onClick={() => void handlePickStyleRef()}
-                  >
-                    <Sparkles size={13} strokeWidth={1.75} />
-                    <span>+ 风格参考图（本地）</span>
-                  </button>
-                  {productsWithImages.length ? (
-                    <button
-                      type="button"
-                      className="ai-style-ref-trigger compact"
-                      disabled={batchRunning}
-                      onClick={() => openLibraryStylePicker('styleRef')}
-                    >
-                      从商品库选
-                    </button>
-                  ) : null}
-                </div>
-              )}
-            </div>
           </section>
 
           {/* 其余非必填项全部收进一个默认折叠抽屉 */}
@@ -1782,12 +1730,25 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
             <div className="ai-stage-scroll">
               {canvasView === 'presets' ? (
                 <div className="ai-preset-gallery">
-                  <div className="ai-preset-gallery-head">
-                    <div>
-                      <h3>分池蒸馏 & 积木组合模板画廊</h3>
-                      <p>
-                        主图、轮播图、详情图各蒸各的（结构化提取视觉锚点与光影，自动剥离原商品），像点菜一样自由勾选组合出全套分镜。
-                      </p>
+                  <div className="ai-preset-toolbar-row">
+                    <div className="ai-preset-tabs">
+                      {(
+                        [
+                          ['hero', `主图 (${allPresetsMerged.filter((p) => p.slotKind === 'hero').length})`],
+                          ['carousel', `轮播 (${allPresetsMerged.filter((p) => p.slotKind === 'carousel').length})`],
+                          ['detail', `详情 (${allPresetsMerged.filter((p) => p.slotKind === 'detail').length})`],
+                          ['all', `全部 (${allPresetsMerged.length})`],
+                        ] as const
+                      ).map(([poolKey, label]) => (
+                        <button
+                          key={poolKey}
+                          type="button"
+                          className={`ai-preset-tab ${galleryPool === poolKey ? 'active' : ''}`}
+                          onClick={() => setGalleryPool(poolKey)}
+                        >
+                          {label}
+                        </button>
+                      ))}
                     </div>
                     <div className="button-group" style={{ flexShrink: 0 }}>
                       <button
@@ -1810,16 +1771,16 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                           ) : (
                             <Sparkles size={13} strokeWidth={1.75} />
                           )}
-                          {distillingSuite ? '整套蒸馏中…' : '整款一键蒸馏'}
+                          {distillingSuite ? '整套蒸馏中…' : '整款蒸馏'}
                         </button>
                       ) : null}
                     </div>
                   </div>
 
-                  {/* 积木组合快捷栏 */}
+                  {/* 单行紧凑积木组合栏 */}
                   <div className="ai-combo-bar">
                     <div className="ai-combo-summary">
-                      <strong>当前已选积木组合：</strong>
+                      <span className="ai-combo-label">已选组合</span>
                       <span className={`ai-combo-pill ${pickedHeroId ? 'on' : ''}`}>
                         主图 {pickedHeroId ? 1 : 0}
                       </span>
@@ -1830,7 +1791,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                         详情 {pickedDetailIds.length}
                       </span>
                     </div>
-                    <div className="button-group">
+                    <div className="ai-combo-actions">
                       <button
                         type="button"
                         className="button small ghost"
@@ -1848,7 +1809,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                         disabled={planning || batchRunning}
                         onClick={() => void buildSlotsFromPickedCombination(false)}
                       >
-                        按组合出分镜
+                        出分镜
                       </button>
                       <button
                         type="button"
@@ -1856,8 +1817,8 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                         disabled={planning || batchRunning}
                         onClick={() => void buildSlotsFromPickedCombination(true)}
                       >
-                        <Sparkles size={13} strokeWidth={1.75} />
-                        按组合一键生图
+                        <Sparkles size={12} strokeWidth={1.75} />
+                        一键生图
                       </button>
                     </div>
                   </div>
@@ -1912,25 +1873,6 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                       </div>
                     </div>
                   ) : null}
-                  <div className="ai-preset-tabs" style={{ marginBottom: 14 }}>
-                    {(
-                      [
-                        ['hero', `主图模板 · 单选 (${allPresetsMerged.filter((p) => p.slotKind === 'hero').length})`],
-                        ['carousel', `轮播图模板 · 多选 (${allPresetsMerged.filter((p) => p.slotKind === 'carousel').length})`],
-                        ['detail', `详情图模板 · 多选 (${allPresetsMerged.filter((p) => p.slotKind === 'detail').length})`],
-                        ['all', `全部模板 (${allPresetsMerged.length})`],
-                      ] as const
-                    ).map(([poolKey, label]) => (
-                      <button
-                        key={poolKey}
-                        type="button"
-                        className={`ai-preset-tab ${galleryPool === poolKey ? 'active' : ''}`}
-                        onClick={() => setGalleryPool(poolKey)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
                   {galleryPoolPresets.length ? (
                     <div className="ai-preset-gallery-grid">
                       {galleryPoolPresets.map((preset) => {
@@ -2456,18 +2398,17 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
       </div>
 
       {distillModalOpen ? (
-        <Modal title="风格蒸馏工作台 · 拖图提取可复用模板" onClose={() => setDistillModalOpen(false)}>
+        <Modal title="风格蒸馏 · 提取可复用模板" onClose={() => setDistillModalOpen(false)}>
           <div className="ai-distill-modal">
-            {/* 1. 选择图片来源：拖拽本地图 / 从已保存商品库选 */}
-            <div className="ai-distill-tabs">
-              <button
-                type="button"
-                className={`ai-preset-tab ${distillSourceTab === 'upload' ? 'active' : ''}`}
-                onClick={() => setDistillSourceTab('upload')}
-              >
-                拖入或上传本地图片
-              </button>
-              {productsWithImages.length ? (
+            {productsWithImages.length ? (
+              <div className="ai-distill-tabs">
+                <button
+                  type="button"
+                  className={`ai-preset-tab ${distillSourceTab === 'upload' ? 'active' : ''}`}
+                  onClick={() => setDistillSourceTab('upload')}
+                >
+                  拖入或上传本地图片
+                </button>
                 <button
                   type="button"
                   className={`ai-preset-tab ${distillSourceTab === 'library' ? 'active' : ''}`}
@@ -2475,8 +2416,8 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                 >
                   从商品库选主图 / 详情图
                 </button>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
 
             {distillSourceTab === 'upload' ? (
               <div
@@ -2546,41 +2487,38 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
               </div>
             )}
 
-            {/* 2. 选择目标模板归属：自动识别 / 主图 / 轮播 / 详情 */}
-            <div className="ai-distill-row">
-              <div className="ai-field" style={{ flex: 1, marginTop: 0 }}>
-                <span className="ai-sub-label">模板归属图位</span>
-                <div className="ai-distill-kind-group">
-                  {(
-                    [
-                      ['auto', '自动识别（推荐）'],
-                      ['hero', '主图（首图）'],
-                      ['carousel', '轮播图'],
-                      ['detail', '详情图'],
-                    ] as const
-                  ).map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      className={`ai-preset-tab ${distillSlotChoice === k ? 'active' : ''}`}
-                      onClick={() => setDistillSlotChoice(k)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+            <div className="ai-distill-section">
+              <div className="ai-distill-label">模板归属图位</div>
+              <div className="ai-distill-kind-group">
+                {(
+                  [
+                    ['auto', '自动识别（推荐）'],
+                    ['hero', '主图（首图）'],
+                    ['carousel', '轮播图'],
+                    ['detail', '详情图'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`ai-preset-tab ${distillSlotChoice === k ? 'active' : ''}`}
+                    onClick={() => setDistillSlotChoice(k)}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-              <div className="ai-field" style={{ width: 190, marginTop: 0 }}>
-                <label>
-                  模板名称（选填）
-                  <input
-                    value={distillHintName}
-                    onChange={(e) => setDistillHintName(e.target.value)}
-                    placeholder="留空由 AI 自动命名"
-                    maxLength={32}
-                  />
-                </label>
-              </div>
+            </div>
+            <div className="ai-field" style={{ marginTop: 0 }}>
+              <label>
+                模板名称（选填，留空由 AI 自动命名）
+                <input
+                  value={distillHintName}
+                  onChange={(e) => setDistillHintName(e.target.value)}
+                  placeholder="例如：奶油洞石轻奢首图"
+                  maxLength={32}
+                />
+              </label>
             </div>
 
             {/* 3. 蒸馏结果预览与确认入池 */}
@@ -2642,7 +2580,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
               </div>
             ) : null}
 
-            <div className="button-group" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
+            <div className="ai-distill-footer">
               <button
                 type="button"
                 className="button"

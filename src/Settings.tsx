@@ -6,21 +6,29 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   FlaskConical,
   FolderOpen,
   Globe,
   KeyRound,
+  LoaderCircle,
   Plug,
+  Radar,
   RefreshCw,
+  Send,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import alipayCoffeeQr from './assets/alipay-coffee.jpg';
 import type {
   BitBrowserListResult,
   BrowserConnectionStatus,
+  CategoryAdaptationProfile,
   McpStatus,
+  PlatformId,
+  Shop,
   UpdateState,
 } from './types';
 import { EnvCheckCard } from './EnvCheck';
@@ -34,6 +42,7 @@ const BROWSER_TEXT: Record<BrowserConnectionStatus['state'], string> = {
 };
 
 type Props = {
+  shops?: Shop[];
   bitStatus?: BitBrowserListResult | null;
   browserStatus: BrowserConnectionStatus | null;
   checkingBrowser: boolean;
@@ -44,12 +53,14 @@ type Props = {
   onBrowserSetup: () => void;
   onAgentSettings: () => void;
   onAiImageSettings?: () => void;
+  onOpenDiagnostic?: (ctx?: { platform?: PlatformId; categoryPath?: string }) => void;
   onUpdates: () => void;
   onOpenSandbox: () => void;
   onDataFolder: () => void;
 };
 
 export function Settings({
+  shops = [],
   bitStatus,
   browserStatus,
   checkingBrowser,
@@ -60,6 +71,7 @@ export function Settings({
   onBrowserSetup,
   onAgentSettings,
   onAiImageSettings,
+  onOpenDiagnostic,
   onUpdates,
   onOpenSandbox,
   onDataFolder,
@@ -74,6 +86,14 @@ export function Settings({
   const [mcpShowConfig, setMcpShowConfig] = useState(false);
   const [coffeeOpen, setCoffeeOpen] = useState(false);
   const [coffeeQrOpen, setCoffeeQrOpen] = useState(false);
+  const [adaptOpen, setAdaptOpen] = useState(false);
+  const [adaptProfiles, setAdaptProfiles] = useState<CategoryAdaptationProfile[]>([]);
+  const [adaptShopId, setAdaptShopId] = useState('');
+  const [adaptCategory, setAdaptCategory] = useState('');
+  const [adaptSampleTitle, setAdaptSampleTitle] = useState('');
+  const [adaptBusy, setAdaptBusy] = useState(false);
+  const [adaptError, setAdaptError] = useState('');
+  const [adaptMessage, setAdaptMessage] = useState('');
   const [maxConcurrentShops, setMaxConcurrentShops] = useState<number>(3);
   const [concurrencySaving, setConcurrencySaving] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -95,12 +115,78 @@ export function Settings({
         }
       })
       .catch(() => {});
+    window.desktop
+      ?.categoryListProfiles?.()
+      .then((list) => {
+        if (alive && Array.isArray(list)) setAdaptProfiles(list);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       if (promptTimerRef.current !== null) window.clearTimeout(promptTimerRef.current);
     };
   }, []);
+
+  const pddShops = shops.filter((s) => (s.platform || 'pdd') === 'pdd');
+  const selectedAdaptShopId =
+    adaptShopId && pddShops.some((s) => s.id === adaptShopId)
+      ? adaptShopId
+      : pddShops[0]?.id || '';
+
+  const handleProbeAndAdaptCategory = async () => {
+    if (adaptBusy) return;
+    if (!selectedAdaptShopId) {
+      setAdaptError('请先在「店铺管理」添加一个已登录的拼多多店铺');
+      return;
+    }
+    if (!adaptCategory.trim()) {
+      setAdaptError('请输入要适配的目标类目名称（如：男装 T恤 / 家居百货）');
+      return;
+    }
+    setAdaptBusy(true);
+    setAdaptError('');
+    setAdaptMessage('');
+    try {
+      const res = await window.desktop.categoryProbeAndAdapt({
+        shopId: selectedAdaptShopId,
+        category: adaptCategory.trim(),
+        sampleTitle: adaptSampleTitle.trim() || undefined,
+        useAgent: true,
+      });
+      const list = await window.desktop.categoryListProfiles();
+      setAdaptProfiles(list);
+      setAdaptMessage(
+        `已完成「${res.profile.categoryPath}」适配（共 ${res.profile.properties.length} 项类目属性，Agent 自动补齐 ${res.mappedCount} 项），现在可一键导出该店专属标准 Excel！`,
+      );
+    } catch (e) {
+      setAdaptError((e as Error).message);
+    } finally {
+      setAdaptBusy(false);
+    }
+  };
+
+  const handleExportAdaptedTemplate = async (profileId: string) => {
+    setAdaptError('');
+    setAdaptMessage('');
+    try {
+      const res = await window.desktop.categoryExportTemplate(profileId);
+      if (!res.canceled) {
+        setAdaptMessage(`专属标准 Excel 模板已导出至：${res.filePath || '下载目录'}`);
+      }
+    } catch (e) {
+      setAdaptError((e as Error).message);
+    }
+  };
+
+  const handleDeleteAdaptedProfile = async (profileId: string) => {
+    try {
+      const next = await window.desktop.categoryDeleteProfile(profileId);
+      setAdaptProfiles(next);
+    } catch (e) {
+      setAdaptError((e as Error).message);
+    }
+  };
 
   const updateConcurrency = async (next: number) => {
     if (!window.desktop?.concurrencySet || concurrencySaving) return;
@@ -519,6 +605,182 @@ export function Settings({
                 <div className="settings-actions">
                   <button className="button" onClick={onAiImageSettings} type="button">
                     配置生图平台
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="settings-support-collapsible">
+              <div
+                className="settings-row settings-support-row settings-support-toggle"
+                role="button"
+                tabIndex={0}
+                aria-expanded={adaptOpen}
+                onClick={() => setAdaptOpen((v) => !v)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setAdaptOpen((v) => !v);
+                  }
+                }}
+              >
+                <span className="settings-icon" aria-hidden="true">
+                  <FileSpreadsheet size={16} strokeWidth={1.75} />
+                </span>
+                <div className="settings-copy">
+                  <div className="settings-title-line">
+                    <h3>类目自动适配与专属标准 Excel</h3>
+                    <span className="settings-badge neutral">
+                      已缓存 {adaptProfiles.length} 个类目
+                    </span>
+                  </div>
+                  <p className="quiet-note">
+                    自动读取拼多多店铺真实类目必填项与合法选项，Agent 补齐后一键导出该店专属可导入 Excel 素材
+                  </p>
+                </div>
+                <div className="settings-actions">
+                  <button
+                    className="button"
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAdaptOpen((v) => !v);
+                    }}
+                  >
+                    {adaptOpen ? '收起' : '展开适配'}
+                    <ChevronDown
+                      size={14}
+                      strokeWidth={1.75}
+                      className={`settings-support-chevron ${adaptOpen ? 'is-open' : ''}`}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              {adaptOpen ? (
+                <div className="cat-adapt-panel">
+                  <div className="cat-adapt-form">
+                    <select
+                      value={selectedAdaptShopId}
+                      onChange={(e) => setAdaptShopId(e.target.value)}
+                      disabled={adaptBusy || !pddShops.length}
+                    >
+                      {pddShops.length ? (
+                        pddShops.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}（拼多多）
+                          </option>
+                        ))
+                      ) : (
+                        <option value="">请先添加拼多多店铺</option>
+                      )}
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="目标类目（如：T恤 / 居家日用）"
+                      value={adaptCategory}
+                      onChange={(e) => setAdaptCategory(e.target.value)}
+                      disabled={adaptBusy}
+                    />
+                    <input
+                      type="text"
+                      placeholder="示例标题（选填，供 Agent 推断属性）"
+                      value={adaptSampleTitle}
+                      onChange={(e) => setAdaptSampleTitle(e.target.value)}
+                      disabled={adaptBusy}
+                    />
+                    <button
+                      type="button"
+                      className="button primary"
+                      disabled={adaptBusy || !pddShops.length}
+                      onClick={() => void handleProbeAndAdaptCategory()}
+                    >
+                      {adaptBusy ? (
+                        <LoaderCircle size={14} className="spin" />
+                      ) : (
+                        <Radar size={14} strokeWidth={1.75} />
+                      )}
+                      {adaptBusy ? '探测适配中…' : '探测并适配'}
+                    </button>
+                  </div>
+
+                  {adaptError ? (
+                    <div className="error-message" role="alert">
+                      {adaptError}
+                    </div>
+                  ) : null}
+                  {adaptMessage ? (
+                    <p className="agent-feedback" role="status">
+                      {adaptMessage}
+                    </p>
+                  ) : null}
+
+                  {adaptProfiles.length > 0 ? (
+                    <div className="cat-adapt-list">
+                      {adaptProfiles.map((prof) => {
+                        const reqCount = prof.properties.filter((p) => p.required).length;
+                        return (
+                          <div key={prof.id} className="cat-adapt-item">
+                            <div className="cat-adapt-meta">
+                              <strong>{prof.categoryPath}</strong>
+                              <span>
+                                {prof.shopName || prof.platform} · 必填 {reqCount} 项 / 共{' '}
+                                {prof.properties.length} 项 · 运费模板 {prof.freightTemplates.length} 个
+                              </span>
+                            </div>
+                            <div className="button-group">
+                              <button
+                                type="button"
+                                className="button"
+                                onClick={() => void handleExportAdaptedTemplate(prof.id)}
+                              >
+                                <Download size={13} strokeWidth={1.75} />
+                                导出专属 Excel
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                title="删除该缓存档案"
+                                aria-label="删除该缓存档案"
+                                onClick={() => void handleDeleteAdaptedProfile(prof.id)}
+                              >
+                                <Trash2 size={14} strokeWidth={1.75} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="quiet-note" style={{ margin: 0 }}>
+                      暂无已适配类目档案。输入目标类目点「探测并适配」即可自动抓取后台规则并导出该店专属上传模板。
+                    </p>
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            {onOpenDiagnostic ? (
+              <div className="settings-row">
+                <span className="settings-icon" aria-hidden="true">
+                  <Send size={16} strokeWidth={1.75} />
+                </span>
+                <div className="settings-copy">
+                  <div className="settings-title-line">
+                    <h3>脱敏诊断包（类目适配反馈）</h3>
+                    <span className="settings-badge neutral">不静默上传</span>
+                  </div>
+                  <p className="quiet-note">
+                    遇到无法自动适配的新类目或平台新规则时，可明文预览并一键上报或导出脱敏 JSON 供统一发新版修复
+                  </p>
+                </div>
+                <div className="settings-actions">
+                  <button
+                    className="button"
+                    type="button"
+                    onClick={() => onOpenDiagnostic()}
+                  >
+                    上报 / 导出诊断包
                   </button>
                 </div>
               </div>

@@ -38,6 +38,7 @@ import { TaskRecords } from './TaskRecords';
 import { TaskProgress } from './TaskProgress';
 import { batchProgress, taskIsHistory } from './task-progress';
 import { AgentSettings } from './AgentSettings';
+import { DiagnosticReportModal } from './DiagnosticReportModal';
 import { AiImageProviderModal } from './AiImageProviderModal';
 import { AiImageStudio } from './AiImageStudio';
 import { ShopLogin } from './ShopLogin';
@@ -119,6 +120,11 @@ export default function App() {
   const [browserSetup, setBrowserSetup] = useState(false);
   const [checkingBrowser, setCheckingBrowser] = useState(false);
   const [agentSettings, setAgentSettings] = useState(false);
+  const [diagnosticCtx, setDiagnosticCtx] = useState<{
+    taskId?: string;
+    platform?: PlatformId;
+    categoryPath?: string;
+  } | null>(null);
   const [aiImageSettingsOpen, setAiImageSettingsOpen] = useState(false);
   const [shopEditor, setShopEditor] = useState<Shop | 'new' | null>(null);
   const [newShopPlatform, setNewShopPlatform] = useState<PlatformId>(DEFAULT_PLATFORM);
@@ -1329,6 +1335,7 @@ export default function App() {
           ) : null}
           {page === 'settings' ? (
             <Settings
+              shops={data.shops}
               bitStatus={bitStatus}
               browserStatus={browserStatus}
               checkingBrowser={checkingBrowser}
@@ -1339,6 +1346,7 @@ export default function App() {
               onBrowserSetup={showBrowserSetup}
               onAgentSettings={() => setAgentSettings(true)}
               onAiImageSettings={() => setAiImageSettingsOpen(true)}
+              onOpenDiagnostic={(ctx) => setDiagnosticCtx(ctx || {})}
               onUpdates={showUpdates}
               onOpenSandbox={() => setPage('sandbox')}
               onDataFolder={() => {
@@ -1450,6 +1458,14 @@ export default function App() {
         />
       ) : null}
       {agentSettings ? <AgentSettings onClose={() => setAgentSettings(false)} /> : null}
+      {diagnosticCtx ? (
+        <DiagnosticReportModal
+          taskId={diagnosticCtx.taskId}
+          platform={diagnosticCtx.platform}
+          categoryPath={diagnosticCtx.categoryPath}
+          onClose={() => setDiagnosticCtx(null)}
+        />
+      ) : null}
       {aiImageSettingsOpen ? (
         <AiImageProviderModal onClose={() => setAiImageSettingsOpen(false)} />
       ) : null}

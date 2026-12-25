@@ -5,7 +5,14 @@ import { ExecutionError, type ExecutionContext } from '../execution';
 import { validateLocalImageFiles } from '../importer';
 import { isRecord, pddCategoryLeaf, pddCategorySegments } from './pdd-page-scripts';
 import { PDD_ANCHOR_READ, PDD_LOGIN_MATCH } from './pdd-identity';
-import type { Product, Shop, Task, BackendCheck } from '../../src/types';
+import type { CategoryPropertySpec, Product, Shop, Task, BackendCheck } from '../../src/types';
+import type { CategoryAdaptationStore } from '../category-adaptation';
+import {
+  applyCachedCategoryDefaults,
+  findMissingOrInvalidAttributes,
+  mapCategoryAttributesWithAgent,
+  type AttributeMapperModelClient,
+} from '../category-agent-mapper';
 import { rimDiameterLabel } from '../../src/pdd-rim';
 
 type Row = Record<string, unknown>;
@@ -719,6 +726,44 @@ function collectTemplateProperties(template: Row): {
   const fallbackModule = topLevel[0]?.module || 0;
   walk(template, fallbackModule, 0);
   return { topLevel, all: [...byId.values()] };
+}
+
+/** 从拼多多类目模板 JSON 中提取结构化属性 Schema（用于缓存、Agent 语义映射、专属 Excel 导出与脱敏诊断包）。 */
+export function extractPddCategorySchema(template: Row): CategoryPropertySpec[] {
+  const { all } = collectTemplateProperties(template);
+  const seen = new Set<string>();
+  const out: CategoryPropertySpec[] = [];
+  for (const x of all) {
+    const name = String(x.name_alias || x.name || '').trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const maxChoose = Number(x.choose_max_num ?? x.max_select_num ?? 1);
+    const isMulti =
+      x.control_type === 2 ||
+      x.control_type === 3 ||
+      x.is_multi === true ||
+      x.multiple === true ||
+      (Number.isFinite(maxChoose) && maxChoose > 1);
+    const controlType: CategoryPropertySpec['controlType'] =
+      x.control_type === 0 ? 'text' : isMulti ? 'multi' : 'single';
+    const rawOpts = controlType === 'text' ? [] : extractPropertyOptions(x, new Set<number>());
+    const options = Array.from(
+      new Set(rawOpts.map((o) => String(o.value || '').trim()).filter(Boolean)),
+    ).slice(0, 80);
+    out.push({
+      name,
+      required: x.required === true,
+      controlType,
+      options,
+      ...(typeof x.value_unit === 'string' && x.value_unit.trim()
+        ? { unit: x.value_unit.trim() }
+        : {}),
+      ...(isMulti && Number.isFinite(maxChoose) && maxChoose > 1
+        ? { maxChoose: Math.round(maxChoose) }
+        : {}),
+    });
+  }
+  return out.sort((a, b) => Number(b.required) - Number(a.required));
 }
 
 const SUB_PROPERTY = '/draco-ms/mms/template/property/sub-property/v4';
@@ -1475,12 +1520,85 @@ export function apiSkuMatches(
   return true;
 }
 
+export type PddApiDraftDeps = {
+  adaptationStore?: CategoryAdaptationStore;
+  getModelClient?: () => Promise<AttributeMapperModelClient | null>;
+};
+
 export class PddApiDraft {
   constructor(
     private bridge: BrowserBridge,
     private directory: string,
     private checkIdentity: () => Promise<void>,
+    private deps?: PddApiDraftDeps,
   ) {}
+
+  /** 只读探测拼多多店铺目标类目的属性 Schema 与可用运费模板（不分配草稿编号、不写任何店铺数据）。 */
+  async probeCategorySchema(
+    shop: Shop,
+    categoryInput: string,
+  ): Promise<{
+    categoryPath: string;
+    catId: number;
+    properties: CategoryPropertySpec[];
+    freightTemplates: string[];
+  }> {
+    const req = async (route: string, body: unknown, method: 'get' | 'post' = 'post') => {
+      const result = await this.bridge.eval<{ ok: boolean; value?: unknown; identity?: boolean }>(
+        pageApiScript({ route, method, body }, shop),
+      );
+      if (!result?.ok) {
+        throw new ExecutionError(
+          result?.identity ? 'shop_changed' : 'platform_changed',
+          '类目探测请求失败：' + route + '，请确认该拼多多店铺已在浏览器登录',
+          'inspect_form',
+        );
+      }
+      return result.value;
+    };
+
+    const category = apiCategory(
+      await req(
+        '/vodka/v2/mms/search/categories/v2',
+        { keyword: pddCategoryLeaf(categoryInput) },
+        'get',
+      ),
+      categoryInput,
+    );
+    const categoryPath = category.cats.map((c) => c.cat_name).join(' > ') || categoryInput.trim();
+    const template = record(await req(TEMPLATE, { catId: category.id }, 'get'), '类目模板');
+    const properties = extractPddCategorySchema(template);
+
+    const freightNames: string[] = [];
+    try {
+      const list = await req('/express_inf/cost_template/get_list', {
+        needReturnCurrentCostTemplate: 1,
+        pageNumber: 1,
+        pageSize: 50,
+      });
+      const plat = await req('/express_inf/cost_template/get_platform_template', {
+        platformTemplateType: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      });
+      const all = [
+        ...(Array.isArray((list as Row)?.costTemplateList)
+          ? ((list as Row).costTemplateList as Row[])
+          : []),
+        ...(Array.isArray((plat as Row)?.costTemplateList)
+          ? ((plat as Row).costTemplateList as Row[])
+          : []),
+      ];
+      for (const item of all) {
+        if (item?.enable !== false && typeof item?.costTemplateName === 'string') {
+          const n = item.costTemplateName.trim();
+          if (n && !freightNames.includes(n)) freightNames.push(n);
+        }
+      }
+    } catch {
+      // 运费模板拉取失败不影响类目属性探测
+    }
+
+    return { categoryPath, catId: category.id, properties, freightTemplates: freightNames };
+  }
   private async request(
     route: string,
     method: 'get' | 'post',
@@ -1575,6 +1693,9 @@ export class PddApiDraft {
       rows(initial.sku, '初始规格').length
     )
       changed('原编号已有商品资料，未覆盖；请核对原API任务');
+    const categoryPath = category.cats.map((c) => c.cat_name).join(' > ') || p.category;
+    let workingProduct: Product = p;
+    let extractedSpecs: CategoryPropertySpec[] = [];
     const { template, properties, specModule } = await context.step(
       'API映射基本资料与类目属性',
       async () => {
@@ -1587,7 +1708,78 @@ export class PddApiDraft {
           '类目模板',
         );
         const specModule = parseSpecModule(template, t.goodsId);
-        const properties = await resolveDynamicProperties(p, template, category.id, request);
+        extractedSpecs = extractPddCategorySchema(template);
+
+        // 1) 优先复用本地已验证的类目适配缓存（0 Token）
+        const cached = this.deps?.adaptationStore?.find('pdd', shop.id, categoryPath);
+        if (cached?.defaultValues && Object.keys(cached.defaultValues).length) {
+          const applied = applyCachedCategoryDefaults(
+            workingProduct,
+            extractedSpecs,
+            cached.defaultValues,
+          );
+          if (Object.keys(applied.applied).length) {
+            workingProduct = applied.product;
+            context.patch(
+              {},
+              `已从本地类目档案自动补齐必填属性：${Object.keys(applied.applied).join('、')}`,
+            );
+          }
+        }
+
+        // 2) 若仍缺失必填类目属性且配置了 Agent 模型，在后台合法选项白名单内语义补齐
+        const stillMissing = findMissingOrInvalidAttributes(workingProduct, extractedSpecs);
+        if (stillMissing.length && this.deps?.getModelClient) {
+          try {
+            const client = await this.deps.getModelClient();
+            if (client) {
+              const mapped = await mapCategoryAttributesWithAgent({
+                product: workingProduct,
+                categoryPath,
+                missingSpecs: stillMissing,
+                modelClient: client,
+              });
+              const mappedKeys = Object.keys(mapped.mappings);
+              if (mappedKeys.length) {
+                workingProduct = {
+                  ...workingProduct,
+                  attributes: [
+                    ...(workingProduct.attributes || []).filter(
+                      (a) => !mappedKeys.includes(a.name.trim()),
+                    ),
+                    ...mappedKeys.map((name) => ({
+                      name,
+                      value: mapped.mappings[name],
+                      required: true,
+                    })),
+                  ],
+                };
+                context.patch({}, `Agent 已自动补齐类目必填属性：${mappedKeys.join('、')}`);
+                this.deps.adaptationStore?.upsert({
+                  platform: 'pdd',
+                  shopId: shop.id,
+                  shopName: shop.name,
+                  categoryPath,
+                  catId: category.id,
+                  freightTemplates: workingProduct.freight ? [workingProduct.freight] : [],
+                  shippingDefault: workingProduct.shipping || '48小时内发货',
+                  properties: extractedSpecs,
+                  defaultValues: mapped.mappings,
+                  source: 'agent',
+                });
+              }
+            }
+          } catch {
+            // Agent 补齐失败时不吞掉后续确定性属性校验错误
+          }
+        }
+
+        const properties = await resolveDynamicProperties(
+          workingProduct,
+          template,
+          category.id,
+          request,
+        );
         return { template, properties, specModule };
       },
       'basic',

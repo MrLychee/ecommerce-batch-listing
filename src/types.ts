@@ -1,6 +1,8 @@
 import type { PlatformId } from './platforms';
 import type { AccountKind } from './shop-account';
 
+export type { PlatformId };
+
 export type Asset = {
   id: string;
   name: string;
@@ -551,6 +553,56 @@ export type ModelProbeResult = {
   message: string;
 };
 
+export type CategoryPropertySpec = {
+  name: string;
+  required: boolean;
+  controlType: 'text' | 'single' | 'multi';
+  options: string[];
+  unit?: string;
+  maxChoose?: number;
+};
+
+export type CategoryAdaptationProfile = {
+  id: string;
+  platform: PlatformId;
+  shopId: string;
+  shopName: string;
+  categoryPath: string;
+  catId?: number;
+  freightTemplates: string[];
+  shippingDefault: string;
+  properties: CategoryPropertySpec[];
+  defaultValues: Record<string, string>;
+  verifiedAt: string;
+  source: 'agent' | 'probe' | 'manual';
+};
+
+export type DiagnosticBundle = {
+  schemaVersion: 1;
+  appVersion: string;
+  createdAt: string;
+  platform: PlatformId;
+  errorCode: string;
+  errorStage?: string;
+  sanitizedMessage: string;
+  categoryPath: string;
+  catId?: number;
+  propertySpecs: CategoryPropertySpec[];
+  skuDimensionCount: number;
+  userNote?: string;
+};
+
+export type DiagnosticUploadResult = {
+  ok: true;
+  receiptId?: string;
+  message: string;
+};
+
+export type DiagnosticUploadConfig = {
+  endpointUrl: string;
+  updatedAt?: string;
+};
+
 export interface DesktopApi {
   collectionState(): Promise<CollectionState>;
   collectShop(shopId: string): Promise<CollectionState>;
@@ -692,6 +744,35 @@ export interface DesktopApi {
     input: ImageProviderPresetInput,
   ): Promise<{ ok: true; model: string; durationMs: number; message: string }>;
   aiImageConfigProbeModels(input: ImageProviderPresetInput): Promise<ModelProbeResult>;
+  categoryListProfiles(filter?: {
+    platform?: PlatformId;
+    shopId?: string;
+  }): Promise<CategoryAdaptationProfile[]>;
+  categoryDeleteProfile(id: string): Promise<CategoryAdaptationProfile[]>;
+  categoryProbeAndAdapt(input: {
+    shopId: string;
+    category: string;
+    sampleTitle?: string;
+    useAgent?: boolean;
+  }): Promise<{
+    profile: CategoryAdaptationProfile;
+    mappedCount: number;
+    unresolved: { name: string; reason: string }[];
+  }>;
+  categoryExportTemplate(profileId: string): Promise<{ canceled: boolean; filePath?: string }>;
+  diagnosticConfigGet(): Promise<DiagnosticUploadConfig>;
+  diagnosticConfigSave(input: { endpointUrl: string }): Promise<DiagnosticUploadConfig>;
+  diagnosticBuild(input: {
+    taskId?: string;
+    platform?: PlatformId;
+    categoryPath?: string;
+    userNote?: string;
+  }): Promise<DiagnosticBundle>;
+  diagnosticExport(bundle: DiagnosticBundle): Promise<{ canceled: boolean; filePath?: string }>;
+  diagnosticUpload(input: {
+    bundle: DiagnosticBundle;
+    endpointUrl?: string;
+  }): Promise<DiagnosticUploadResult>;
   aiImagePickRefImages(): Promise<Asset[] | null>;
   aiImageImportRefPaths(files: File[]): Promise<Asset[]>;
   aiImagePickLocalResult(): Promise<Asset | null>;

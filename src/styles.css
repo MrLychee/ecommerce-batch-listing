@@ -8356,6 +8356,129 @@ button.collection-thumbnail:hover {
   color: var(--ink-3);
 }
 
+.cat-adapt-panel {
+  padding: 0 20px 18px 68px;
+  display: grid;
+  gap: 12px;
+}
+
+.cat-adapt-form {
+  display: grid;
+  grid-template-columns: 160px 1fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.cat-adapt-form input,
+.cat-adapt-form select {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13px;
+}
+
+.cat-adapt-list {
+  display: grid;
+  gap: 8px;
+}
+
+.cat-adapt-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #fafbfc;
+}
+
+.cat-adapt-meta {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.cat-adapt-meta strong {
+  font-size: 13px;
+  color: var(--ink-1);
+}
+
+.cat-adapt-meta span {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.diag-privacy-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+}
+
+.diag-privacy-banner strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.diag-privacy-banner p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.diag-url-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid var(--rule);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.diag-preview-box {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #fafbfc;
+  overflow: hidden;
+}
+
+.diag-preview-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: none;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.diag-preview-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--rule);
+  max-height: 220px;
+  overflow: auto;
+  font-size: 11.5px;
+  line-height: 1.5;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
 .settings-coffee-thumb {
   display: block;
   width: 104px;

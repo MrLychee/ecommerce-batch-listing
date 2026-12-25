@@ -1,18 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Eye, EyeOff, LoaderCircle, Trash2, Upload } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  PauseCircle,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { Modal } from './components';
 import { platformMeta } from './platforms';
-import type { AgentConfig, AgentConfigInput, CategoryRecipeSummary } from './types';
+import type {
+  AgentConfig,
+  AgentConfigInput,
+  CategoryRecipeDetail,
+  CategoryRecipeStatus,
+  CategoryRecipeSummary,
+} from './types';
 
 const editable = (c: AgentConfig): AgentConfigInput => ({
   baseUrl: c.baseUrl,
   model: c.model,
   apiKey: '',
   autoAdaptNewCategory: c.autoAdaptNewCategory ?? true,
+  autoActivateVerified: c.autoActivateVerified ?? false,
   autoDiagnose: false,
   autoReadPage: false,
   autoRecover: false,
 });
+
+const STATUS_META: Record<CategoryRecipeStatus, { label: string; cls: string }> = {
+  candidate: { label: '候选规则', cls: 'candidate' },
+  verified: { label: '验证通过', cls: 'verified' },
+  active: { label: '正式启用', cls: 'ok' },
+};
 
 export function AgentSettings({ onClose }: { onClose: () => void }) {
   const [config, setConfig] = useState<AgentConfig>({ baseUrl: '', model: '', keySaved: false });
@@ -21,11 +45,14 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
     model: '',
     apiKey: '',
     autoAdaptNewCategory: true,
+    autoActivateVerified: false,
     autoDiagnose: false,
     autoReadPage: false,
     autoRecover: false,
   });
   const [recipes, setRecipes] = useState<CategoryRecipeSummary[]>([]);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [details, setDetails] = useState<Record<string, CategoryRecipeDetail>>({});
   const [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
@@ -89,7 +116,7 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
         setInput(editable(c));
         setMessage(
           c.keySaved
-            ? '设置已保存，API Key 已加密存入本机。遇到新类目时将自动生成并缓存本地适配规则。'
+            ? '设置已保存，API Key 已加密存入本机。遇到新类目时将先生成候选规则，草稿验证通过后再启用。'
             : '设置已保存；使用云端模型自动适配新类目还需要填写 API Key。',
         );
         setVisible(false);
@@ -116,6 +143,55 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const handleToggleDetail = async (item: CategoryRecipeSummary) => {
+    const key = `${item.platform}:${item.categoryKey}`;
+    if (expandedKey === key) {
+      setExpandedKey(null);
+      return;
+    }
+    setExpandedKey(key);
+    if (!details[key]) {
+      try {
+        const detail = await window.desktop.categoryRecipeDetail({
+          platform: item.platform,
+          categoryKey: item.categoryKey,
+        });
+        if (detail) setDetails((prev) => ({ ...prev, [key]: detail }));
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    }
+  };
+
+  const handleSetStatus = async (item: CategoryRecipeSummary, status: 'verified' | 'active') => {
+    if (busy) return;
+    setBusy(`status:${item.platform}:${item.categoryKey}`);
+    setError('');
+    setMessage('');
+    try {
+      const list = await window.desktop.categoryRecipeSetStatus({
+        platform: item.platform,
+        categoryKey: item.categoryKey,
+        status,
+      });
+      setRecipes(list);
+      setDetails((prev) => {
+        const next = { ...prev };
+        delete next[`${item.platform}:${item.categoryKey}`];
+        return next;
+      });
+      setMessage(
+        status === 'active'
+          ? `已正式启用「${item.categoryPath}」类目规则，后续同类目将零 AI 消耗直接执行。`
+          : `已停用「${item.categoryPath}」类目规则（退回验证通过状态）。`,
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  };
+
   const handleImportRecipe = async () => {
     if (busy) return;
     setBusy('import');
@@ -125,7 +201,10 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
       const res = await window.desktop.categoryRecipeImport();
       if (res) {
         setRecipes(res.list);
-        setMessage(`已导入类目规则：${res.imported.categoryPath}（后续同类目零 AI 消耗直接执行）`);
+        setDetails({});
+        setMessage(
+          `已导入类目规则：${res.imported.categoryPath}（当前为「验证通过」，核对明细后点击「正式启用」即可生效）`,
+        );
       }
     } catch (e) {
       setError((e as Error).message);
@@ -163,6 +242,13 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
         categoryKey: item.categoryKey,
       });
       setRecipes(list);
+      const key = `${item.platform}:${item.categoryKey}`;
+      if (expandedKey === key) setExpandedKey(null);
+      setDetails((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
       setMessage(`已清除「${item.categoryPath}」的缓存规则，下次上架该类目时将重新学习。`);
     } catch (e) {
       setError((e as Error).message);
@@ -174,7 +260,7 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       title="新类目自适配 Agent 设置"
-      subtitle="已适配类目全程走本地确定性脚本（0 Token），仅在发现新类目或平台属性改版时接入一次并沉淀规则。"
+      subtitle="三态流转：候选规则（不复用）→ 验证通过（草稿成功）→ 正式启用（后续同类目 0 Token 直接执行）。"
       onClose={onClose}
       busy={!!busy}
       footer={
@@ -278,18 +364,25 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
           ) : null}
 
           <div className="agent-auto-settings">
-            <h3>按需介入策略</h3>
+            <h3>按需介入与启用策略</h3>
             <label className="agent-checkbox">
               <input
                 type="checkbox"
                 checked={input.autoAdaptNewCategory ?? true}
                 onChange={(e) => change({ autoAdaptNewCategory: e.target.checked })}
               />
-              遇到未适配新类目、平台属性改版或新同义词时，自动调用 Agent 生成并缓存本地类目规则
+              遇到未适配新类目或平台属性改版时，自动调用 Agent 生成候选类目规则
+            </label>
+            <label className="agent-checkbox">
+              <input
+                type="checkbox"
+                checked={input.autoActivateVerified ?? false}
+                onChange={(e) => change({ autoActivateVerified: e.target.checked })}
+              />
+              首条草稿验证通过后自动「正式启用」（关闭时需人工核对规则明细后手动点击启用）
             </label>
             <small>
-              已缓存且结构未变的类目完全走本地确定性规则，不再消耗 Token。3C
-              认证、品牌、生产许可证、保质期等合规必填项绝不会由 AI 编造。
+              候选规则在草稿未验证成功前绝不复用；合规敏感字段（3C/品牌/许可证等）和单品普通属性（颜色/材质/规格等）已硬拦截，不会写入类目通用默认值。
             </small>
           </div>
         </fieldset>
@@ -297,8 +390,11 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
         <div className="agent-recipes">
           <div className="agent-recipes-head">
             <div>
-              <h3>已沉淀的本地类目规则（{recipes.length}）</h3>
-              <p>规则为纯 JSON，不含账号或密钥，支持导出分享或直接导入社区规则免 AI 使用。</p>
+              <h3>本地类目规则（{recipes.length}）</h3>
+              <p>
+                只有状态为「正式启用」的规则才会零 AI 复用；可展开核对明细后再启用，或导出/导入 JSON
+                共享。
+              </p>
             </div>
             <button
               className="button"
@@ -313,54 +409,140 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
 
           {recipes.length ? (
             <div className="agent-recipe-list">
-              {recipes.map((item) => (
-                <div className="agent-recipe-row" key={`${item.platform}:${item.categoryKey}`}>
-                  <div className="agent-recipe-info">
-                    <div className="agent-recipe-title">
-                      <span className="agent-recipe-platform">
-                        {platformMeta(item.platform).label}
-                      </span>
-                      <strong>{item.categoryPath || item.categoryKey}</strong>
-                      <span className={`agent-recipe-badge ${item.verified ? 'ok' : ''}`}>
-                        {item.verified ? '已验证' : '待验证'}
-                      </span>
+              {recipes.map((item) => {
+                const key = `${item.platform}:${item.categoryKey}`;
+                const st = STATUS_META[item.status || (item.verified ? 'verified' : 'candidate')];
+                const isExpanded = expandedKey === key;
+                const detail = details[key];
+                return (
+                  <div className="agent-recipe-card" key={key}>
+                    <div className="agent-recipe-row">
+                      <div className="agent-recipe-info">
+                        <div className="agent-recipe-title">
+                          <span className="agent-recipe-platform">
+                            {platformMeta(item.platform).label}
+                          </span>
+                          <strong>{item.categoryPath || item.categoryKey}</strong>
+                          <span className={`agent-recipe-badge ${st.cls}`}>{st.label}</span>
+                        </div>
+                        <p className="agent-recipe-meta">
+                          映射 {item.fieldAliasCount} · 同义词 {item.optionAliasCount} · 提取器{' '}
+                          {item.extractorCount} · 保守默认值 {item.safeDefaultCount}
+                          {item.manualRequired.length
+                            ? ` · 需人工合规项：${item.manualRequired.slice(0, 4).join('、')}`
+                            : ''}
+                        </p>
+                      </div>
+                      <div className="agent-recipe-actions">
+                        {item.status === 'verified' ? (
+                          <button
+                            className="button primary agent-recipe-status-btn"
+                            type="button"
+                            disabled={!!busy}
+                            onClick={() => void handleSetStatus(item, 'active')}
+                          >
+                            <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                            正式启用
+                          </button>
+                        ) : item.status === 'active' ? (
+                          <button
+                            className="button agent-recipe-status-btn"
+                            type="button"
+                            disabled={!!busy}
+                            onClick={() => void handleSetStatus(item, 'verified')}
+                          >
+                            <PauseCircle size={14} strokeWidth={1.75} aria-hidden="true" />
+                            停用
+                          </button>
+                        ) : (
+                          <span
+                            className="agent-recipe-pending-tip"
+                            title="需先跑通一次真实草稿保存后才可启用"
+                          >
+                            待草稿验证
+                          </span>
+                        )}
+                        <button
+                          className="icon-button"
+                          type="button"
+                          title={isExpanded ? '收起明细' : '查看规则明细'}
+                          aria-label={isExpanded ? '收起明细' : '查看规则明细'}
+                          disabled={!!busy}
+                          onClick={() => void handleToggleDetail(item)}
+                        >
+                          {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                        </button>
+                        <button
+                          className="icon-button"
+                          type="button"
+                          title="导出 JSON 规则"
+                          aria-label={`导出 ${item.categoryPath} 规则`}
+                          disabled={!!busy}
+                          onClick={() => void handleExportRecipe(item)}
+                        >
+                          <Download size={15} strokeWidth={1.75} />
+                        </button>
+                        <button
+                          className="icon-button"
+                          type="button"
+                          title="删除缓存（下次重新适配）"
+                          aria-label={`删除 ${item.categoryPath} 规则`}
+                          disabled={!!busy}
+                          onClick={() => void handleDeleteRecipe(item)}
+                        >
+                          <Trash2 size={15} strokeWidth={1.75} />
+                        </button>
+                      </div>
                     </div>
-                    <p className="agent-recipe-meta">
-                      映射 {item.fieldAliasCount} · 同义词 {item.optionAliasCount} · 提取器{' '}
-                      {item.extractorCount} · 默认值 {item.safeDefaultCount}
-                      {item.manualRequired.length
-                        ? ` · 需人工合规项：${item.manualRequired.slice(0, 4).join('、')}`
-                        : ''}
-                    </p>
+
+                    {isExpanded && detail ? (
+                      <div className="agent-recipe-detail">
+                        <div>
+                          <strong>字段映射：</strong>
+                          {Object.keys(detail.fieldAliases).length
+                            ? Object.entries(detail.fieldAliases)
+                                .map(([s, d]) => `${s} → ${d}`)
+                                .join('；')
+                            : '无'}
+                        </div>
+                        <div>
+                          <strong>选项同义词：</strong>
+                          {Object.keys(detail.optionAliases).length
+                            ? Object.entries(detail.optionAliases)
+                                .map(
+                                  ([prop, map]) =>
+                                    `${prop}(${Object.entries(map)
+                                      .map(([k, v]) => `${k}→${v}`)
+                                      .join(', ')})`,
+                                )
+                                .join('；')
+                            : '无'}
+                        </div>
+                        <div>
+                          <strong>正则提取：</strong>
+                          {detail.extractors.length
+                            ? detail.extractors
+                                .map((e) => `${e.targetProp} ← /${e.regex}/`)
+                                .join('；')
+                            : '无'}
+                        </div>
+                        <div>
+                          <strong>保守默认值：</strong>
+                          {Object.keys(detail.safeDefaults).length
+                            ? Object.entries(detail.safeDefaults)
+                                .map(([k, v]) => `${k}=${v}`)
+                                .join('；')
+                            : '无'}
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
-                  <div className="agent-recipe-actions">
-                    <button
-                      className="icon-button"
-                      type="button"
-                      title="导出 JSON 规则"
-                      aria-label={`导出 ${item.categoryPath} 规则`}
-                      disabled={!!busy}
-                      onClick={() => void handleExportRecipe(item)}
-                    >
-                      <Download size={15} strokeWidth={1.75} />
-                    </button>
-                    <button
-                      className="icon-button"
-                      type="button"
-                      title="删除缓存（下次重新适配）"
-                      aria-label={`删除 ${item.categoryPath} 规则`}
-                      disabled={!!busy}
-                      onClick={() => void handleDeleteRecipe(item)}
-                    >
-                      <Trash2 size={15} strokeWidth={1.75} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <p className="agent-recipes-empty">
-              暂无已缓存类目规则。保存新类目草稿时将自动沉淀到这里，或点击右上角导入已有 JSON 规则。
+              暂无本地类目规则。保存新类目草稿时将先生成「候选规则」，验证通过后可在此核对并正式启用。
             </p>
           )}
         </div>
@@ -368,7 +550,7 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
         <div className="agent-data-note">
           <strong>适配新类目时会发送哪些资料</strong>
           <p>
-            仅发送目标类目的后台属性定义（名称、必填、下拉选项）以及当前样本商品的标题、规格与已有属性。店铺账号密码、Cookie、图片文件及整个后台页面均不会发送。
+            仅发送目标类目的后台属性定义（名称、必填、下拉可选项）以及当前样本商品的标题、规格与已有属性。店铺账号密码、Cookie、图片文件及整个后台页面均不会发送。
           </p>
         </div>
         {error ? (

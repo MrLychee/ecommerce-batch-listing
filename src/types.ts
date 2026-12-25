@@ -423,6 +423,7 @@ export type AgentConfig = {
   keySaved: boolean;
   updatedAt?: string;
   autoAdaptNewCategory?: boolean;
+  autoActivateVerified?: boolean;
   autoDiagnose?: boolean;
   autoReadPage?: boolean;
   autoRecover?: boolean;
@@ -433,22 +434,43 @@ export type AgentConfigInput = {
   apiKey: string;
   clearKey?: boolean;
   autoAdaptNewCategory?: boolean;
+  autoActivateVerified?: boolean;
   autoDiagnose?: boolean;
   autoReadPage?: boolean;
   autoRecover?: boolean;
 };
+export type CategoryRecipeStatus = 'candidate' | 'verified' | 'active';
 export type CategoryRecipeSummary = {
   platform: PlatformId;
   categoryKey: string;
   categoryPath: string;
+  status: CategoryRecipeStatus;
   verified: boolean;
   updatedAt: string;
   verifiedAt?: string;
+  activatedAt?: string;
   model?: string;
   fieldAliasCount: number;
   optionAliasCount: number;
   extractorCount: number;
   safeDefaultCount: number;
+  manualRequired: string[];
+};
+export type CategoryRecipeDetail = {
+  platform: PlatformId;
+  categoryKey: string;
+  categoryPath: string;
+  status: CategoryRecipeStatus;
+  fieldAliases: Record<string, string>;
+  optionAliases: Record<string, Record<string, string>>;
+  extractors: Array<{
+    targetProp: string;
+    source: 'title' | 'spec' | 'title+spec';
+    regex: string;
+    group?: number;
+    template?: string;
+  }>;
+  safeDefaults: Record<string, string>;
   manualRequired: string[];
 };
 export type AgentAction = 'edit_product' | 'resume' | 'readback' | 'manual';
@@ -673,6 +695,15 @@ export interface DesktopApi {
   saveAgentConfig(input: AgentConfigInput): Promise<AgentConfig>;
   testAgentConfig(input: AgentConfigInput): Promise<{ model: string; durationMs: number }>;
   categoryRecipesList(): Promise<CategoryRecipeSummary[]>;
+  categoryRecipeDetail(input: {
+    platform: PlatformId;
+    categoryKey: string;
+  }): Promise<CategoryRecipeDetail | null>;
+  categoryRecipeSetStatus(input: {
+    platform: PlatformId;
+    categoryKey: string;
+    status: 'verified' | 'active';
+  }): Promise<CategoryRecipeSummary[]>;
   categoryRecipeDelete(input: {
     platform: PlatformId;
     categoryKey: string;

@@ -1635,7 +1635,7 @@ export class PddApiDraft {
       rows(initial.sku, '初始规格').length
     )
       changed('原编号已有商品资料，未覆盖；请核对原API任务');
-    const { template, properties, specModule } = await context.step(
+    const { template, properties, specModule, adaptedRecipe, adaptedProduct } = await context.step(
       'API映射基本资料与类目属性',
       async () => {
         const template = record(
@@ -1648,6 +1648,7 @@ export class PddApiDraft {
         );
         const specModule = parseSpecModule(template, t.goodsId);
         let effectiveProduct = p;
+        let candidateRecipe: CategoryRecipe | undefined;
         if (this.categoryAgent) {
           const adapted = await this.categoryAgent.resolveForCategory({
             platform: 'pdd',
@@ -1657,6 +1658,7 @@ export class PddApiDraft {
             product: p,
             log: (message) => context.patch({}, message),
           });
+          candidateRecipe = adapted.recipe;
           if (adapted.usedAgent || adapted.appliedRules.length) {
             effectiveProduct = applyAdaptedPddProduct(
               p,
@@ -1678,7 +1680,13 @@ export class PddApiDraft {
           category.id,
           request,
         );
-        return { template, properties, specModule };
+        return {
+          template,
+          properties,
+          specModule,
+          adaptedRecipe: candidateRecipe,
+          adaptedProduct: effectiveProduct,
+        };
       },
       'basic',
     );
@@ -2120,10 +2128,17 @@ export class PddApiDraft {
       },
       'save',
     );
-    await this.readback(t, shop, context);
-    this.categoryAgent?.markVerified('pdd', String(category.id));
+    await this.readback(t, shop, context, adaptedProduct);
+    if (adaptedRecipe) {
+      this.categoryAgent?.markVerified('pdd', String(category.id), adaptedRecipe);
+    }
   }
-  private async readback(t: Task, shop: Shop, context: ExecutionContext) {
+  private async readback(
+    t: Task,
+    shop: Shop,
+    context: ExecutionContext,
+    expectedProductOverride?: Product,
+  ) {
     const p = t.productSnapshot,
       state = t.apiDraft;
     if (
@@ -2158,10 +2173,10 @@ export class PddApiDraft {
           '保存属性',
         );
         const rich = record(await request(DECORATION + 'query/V2', ids), '保存详情');
-        let expectedProduct = p;
-        if (this.categoryAgent) {
+        let expectedProduct = expectedProductOverride || p;
+        if (!expectedProductOverride && this.categoryAgent) {
           const cachedRecipe = this.categoryAgent.getStore().get('pdd', String(state.categoryId));
-          if (cachedRecipe) {
+          if (cachedRecipe?.status === 'active') {
             const local = applyCategoryRecipe(p, schemaFieldsFromPdd(template), cachedRecipe);
             if (local.appliedRules.length) {
               expectedProduct = applyAdaptedPddProduct(p, template, local.attributes, cachedRecipe);

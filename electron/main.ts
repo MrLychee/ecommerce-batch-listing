@@ -461,6 +461,7 @@ else {
           baseUrl?: string;
           model?: string;
           autoAdaptNewCategory?: boolean;
+          autoActivateVerified?: boolean;
         }>('agent');
         if (!row?.value?.baseUrl || !row?.value?.model) return null;
         let apiKey = '';
@@ -477,6 +478,7 @@ else {
         if (!local && !apiKey) return null;
         return {
           enabled: row.value.autoAdaptNewCategory ?? true,
+          autoActivateVerified: row.value.autoActivateVerified ?? false,
           model: row.value.model,
           apiKey,
           complete(messages, tools, signal, options) {
@@ -1619,6 +1621,37 @@ else {
       handler('agent:save', (input: AgentConfigInput) => agent.save(input), true);
       handler('agent:test', (input: AgentConfigInput) => agent.test(input));
       handler('categoryRecipes:list', () => categoryRecipes.list());
+      handler(
+        'categoryRecipes:detail',
+        (input: { platform: 'pdd' | 'taobao' | 'douyin'; categoryKey: string }) => {
+          const r = categoryRecipes.get(input.platform, String(input.categoryKey || ''));
+          if (!r) return null;
+          return {
+            platform: r.platform,
+            categoryKey: r.categoryKey,
+            categoryPath: r.categoryPath,
+            status: r.status,
+            fieldAliases: r.fieldAliases,
+            optionAliases: r.optionAliases,
+            extractors: r.extractors,
+            safeDefaults: r.safeDefaults,
+            manualRequired: r.manualRequired,
+          };
+        },
+      );
+      handler(
+        'categoryRecipes:setStatus',
+        (input: {
+          platform: 'pdd' | 'taobao' | 'douyin';
+          categoryKey: string;
+          status: 'verified' | 'active';
+        }) => {
+          const target = input.status === 'active' ? 'active' : 'verified';
+          categoryRecipes.setStatus(input.platform, String(input.categoryKey || ''), target);
+          return categoryRecipes.list();
+        },
+        true,
+      );
       handler(
         'categoryRecipes:delete',
         (input: { platform: 'pdd' | 'taobao' | 'douyin'; categoryKey: string }) => {

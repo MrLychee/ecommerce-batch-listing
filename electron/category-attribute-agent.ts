@@ -8,6 +8,8 @@ import type { Product } from '../src/types';
 export type CategoryControlType =
   'text' | 'select' | 'multi_select' | 'measure' | 'cascader' | 'unknown';
 
+export type CategoryRecipeStatus = 'candidate' | 'verified' | 'active';
+
 export type CategoryFieldSpec = {
   id: string;
   name: string;
@@ -32,10 +34,14 @@ export type CategoryRecipe = {
   categoryKey: string;
   categoryPath: string;
   schemaHash: string;
+  /** 三态生命周期：candidate（候选规则，不复用）-> verified（草稿验证通过，待确认）-> active（正式启用，0 AI 复用） */
+  status: CategoryRecipeStatus;
+  /** 向后兼容导出字段：status !== 'candidate' 时为 true。 */
   verified: boolean;
   createdAt: string;
   updatedAt: string;
   verifiedAt?: string;
+  activatedAt?: string;
   model?: string;
   fieldAliases: Record<string, string>;
   optionAliases: Record<string, Record<string, string>>;
@@ -56,9 +62,11 @@ export type CategoryRecipeSummary = {
   platform: PlatformId;
   categoryKey: string;
   categoryPath: string;
+  status: CategoryRecipeStatus;
   verified: boolean;
   updatedAt: string;
   verifiedAt?: string;
+  activatedAt?: string;
   model?: string;
   fieldAliasCount: number;
   optionAliasCount: number;
@@ -77,6 +85,7 @@ export type CategoryApplyResult = {
 
 export type CategoryResolveReason =
   | 'recipe_hit'
+  | 'awaiting_activation'
   | 'new_category'
   | 'schema_changed'
   | 'incremental_synonym'
@@ -100,6 +109,7 @@ export type CategoryModelRunner = {
   enabled: boolean;
   model: string;
   apiKey?: string;
+  autoActivateVerified?: boolean;
   complete(
     messages: ModelMessage[],
     tools?: unknown[],
@@ -115,9 +125,38 @@ const MAX_SAFE_VALUE_LEN = 80;
 const SENSITIVE_COMPLIANCE_RE =
   /3C|认证|证书|许可证|生产许可|批文|批准文号|备案|执行标准|国标|品牌|商标|保质期|生产日期|成分|配料|厂家|生产企业|条形码|GTIN|ISBN|注册证/i;
 
+/** 单品维度的普通物理/样式/规格属性，绝不允许被模型当成整个类目的通用默认值（safeDefaults）。 */
+const PRODUCT_SPECIFIC_ATTR_RE =
+  /颜色|色系|色号|尺寸|尺码|大小|规格|型号|款式|风格|图案|花色|材质|面料|里料|接口|线长|长度|宽度|高度|厚度|重量|净重|毛重|容量|功率|电压|电流|适用车型|适用机型|适用品牌|适用对象|适用人群|适用性别|适用年龄|适用季节|适用场景|季节|版型|领型|袖长|裤长|鞋码|口味|香型|净含量|度数|产地|货号|胎宽|扁平比|轮辋|负荷|速度/i;
+
+/** 保守无功能宣称的否定/中性默认值（如 是否定制=否、是否含赠品=否、包装方式=普通包装）。 */
+const CONSERVATIVE_DEFAULT_VALUE_RE =
+  /^(?:否|无|不支持|不含|非定制|非进口|国产|普通|普通装|普通包装|标准|常规|通用|否（[^）]+）|无（[^）]+）)$/;
+
 /** 涉及资质、证书、品牌、成分、保质期等合规字段，绝不允许 AI 写入 safeDefaults 编造。 */
 export function isSensitiveComplianceField(name: string): boolean {
   return SENSITIVE_COMPLIANCE_RE.test(String(name || '').trim());
+}
+
+/** 属于单个商品自身特征的普通属性（颜色、材质、接口、尺寸、型号等），绝不能固化成类目通用默认值。 */
+export function isProductSpecificAttribute(name: string): boolean {
+  return PRODUCT_SPECIFIC_ATTR_RE.test(String(name || '').trim());
+}
+
+function isAllowedSafeDefault(
+  field: CategoryFieldSpec | undefined,
+  name: string,
+  value: string,
+): boolean {
+  if (!name || !value || value.length > MAX_SAFE_VALUE_LEN) return false;
+  if (isSensitiveComplianceField(name) || isProductSpecificAttribute(name)) return false;
+  if (field?.options?.length) {
+    if (!field.options.includes(value)) return false;
+    // 类目下该属性只有唯一合法选项（例如仅支持“纯电商”）时，可安全作为类目默认值
+    if (field.options.length === 1) return true;
+  }
+  // 多选项或文本字段：只允许保守的否定/中性值，严禁把“是否支持快充=是”这类肯定性功能宣称固化到整个类目
+  return CONSERVATIVE_DEFAULT_VALUE_RE.test(value);
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -126,6 +165,13 @@ function normalizeFieldName(name: string): string {
   return String(name || '')
     .replace(/[\s*＊()（）【】]/g, '')
     .trim();
+}
+
+function normalizeRecipeStatus(raw: Partial<CategoryRecipe>): CategoryRecipeStatus {
+  if (raw.status === 'candidate' || raw.status === 'verified' || raw.status === 'active') {
+    return raw.status;
+  }
+  return raw.verified ? 'verified' : 'candidate';
 }
 
 /** 检测明显可能导致灾难性回溯的嵌套重复量词（允许无害的可选小数分组如 `(?:\.\d+)?`）。 */
@@ -160,7 +206,7 @@ export function computeSchemaHash(fields: CategoryFieldSpec[]): string {
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 24);
 }
 
-/** 严格校验并清洗模型或导入来源产出的配方补丁：无合法属性/选项/安全正则的项全部剔除。 */
+/** 严格校验并清洗模型或导入来源产出的配方补丁：无合法属性/选项/安全正则或越权默认值的项全部剔除。 */
 export function sanitizeRecipePatch(
   raw: CategoryRecipePatch | unknown,
   schemaFields: CategoryFieldSpec[],
@@ -264,12 +310,12 @@ export function sanitizeRecipePatch(
       const name = text(propName);
       const value = text(val);
       const field = fieldByName.get(name);
-      if (!field || !value || value.length > MAX_SAFE_VALUE_LEN) continue;
+      if (!field || !value) continue;
       if (isSensitiveComplianceField(field.name)) {
         if (field.required) manualSet.add(field.name);
         continue;
       }
-      if (field.options?.length && !field.options.includes(value)) continue;
+      if (!isAllowedSafeDefault(field, field.name, value)) continue;
       safeDefaults[field.name] = value;
     }
   }
@@ -318,16 +364,19 @@ function mergeRecipePatch(
   const safeDefaults = { ...(base?.safeDefaults || {}), ...patch.safeDefaults };
   const manualRequired = [...new Set([...(base?.manualRequired || []), ...patch.manualRequired])];
 
+  // 新生成或变更产生的规则一律以 candidate（候选规则）形态流转，草稿验证通过前绝不标记 verified/active。
   return {
     version: 1,
     platform: meta.platform,
     categoryKey: meta.categoryKey,
     categoryPath: meta.categoryPath || base?.categoryPath || meta.categoryKey,
     schemaHash: meta.schemaHash,
-    verified: meta.resetOnSchemaDrift ? false : Boolean(base?.verified),
+    status: 'candidate',
+    verified: false,
     createdAt: base?.createdAt || now,
     updatedAt: now,
     verifiedAt: meta.resetOnSchemaDrift ? undefined : base?.verifiedAt,
+    activatedAt: meta.resetOnSchemaDrift ? undefined : base?.activatedAt,
     model: meta.model || base?.model,
     fieldAliases,
     optionAliases,
@@ -399,7 +448,11 @@ function matchValidOption(
   aliases: Record<string, string> | undefined,
 ): { resolved: string; matched: boolean; viaAlias: boolean } {
   const opts = field.options || [];
-  if (!opts.length) return { resolved: value, matched: true, viaAlias: false };
+  if (!opts.length) {
+    const aliasHit = aliases?.[value];
+    if (aliasHit) return { resolved: aliasHit, matched: true, viaAlias: true };
+    return { resolved: value, matched: true, viaAlias: false };
+  }
   if (opts.includes(value)) return { resolved: value, matched: true, viaAlias: false };
 
   const aliasHit = aliases?.[value];
@@ -449,6 +502,7 @@ export function applyCategoryRecipe(
   const raw = collectRawProductAttributes(product);
   const attributes: Record<string, string> = { ...raw };
   const appliedRules: string[] = [];
+  const fieldByName = new Map(schemaFields.map((f) => [f.name, f]));
 
   const title = text(product.title);
   const specsText = (product.skus || [])
@@ -476,9 +530,10 @@ export function applyCategoryRecipe(
       }
     }
 
-    // 3. 安全默认值（只补空，且二次校验绝不触碰合规敏感字段）
+    // 3. 安全默认值（只补空，且二次校验绝不触碰合规敏感或单品普通属性）
     for (const [propName, defVal] of Object.entries(recipe.safeDefaults || {})) {
-      if (attributes[propName] || isSensitiveComplianceField(propName)) continue;
+      if (attributes[propName]) continue;
+      if (!isAllowedSafeDefault(fieldByName.get(propName), propName, defVal)) continue;
       attributes[propName] = defVal;
       appliedRules.push(`默认值 ${propName}=${defVal}`);
     }
@@ -558,7 +613,12 @@ export class CategoryRecipeStore {
     try {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as CategoryRecipe;
       if (!parsed || parsed.version !== 1 || parsed.platform !== platform) return undefined;
-      return parsed;
+      const status = normalizeRecipeStatus(parsed);
+      return {
+        ...parsed,
+        status,
+        verified: status !== 'candidate',
+      };
     } catch {
       return undefined;
     }
@@ -566,11 +626,39 @@ export class CategoryRecipeStore {
 
   save(recipe: CategoryRecipe): CategoryRecipe {
     const file = this.filePath(recipe.platform, recipe.categoryKey);
+    const status = normalizeRecipeStatus(recipe);
+    const normalized: CategoryRecipe = {
+      ...recipe,
+      status,
+      verified: status !== 'candidate',
+    };
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(recipe, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify(normalized, null, 2), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmp, file);
-    return recipe;
+    return normalized;
+  }
+
+  /** 显式状态流转：只允许在 verified ↔ active 之间切换，未通过草稿验证的 candidate 严禁直接启用。 */
+  setStatus(
+    platform: PlatformId,
+    categoryKey: string,
+    targetStatus: 'verified' | 'active',
+  ): CategoryRecipe {
+    const existing = this.get(platform, categoryKey);
+    if (!existing) throw new Error(`未找到类目规则：${platform}/${categoryKey}`);
+    if (targetStatus === 'active' && existing.status === 'candidate') {
+      throw new Error('该候选规则尚未通过草稿验证，不能直接正式启用；请先完成一次草稿保存验证');
+    }
+    const now = new Date().toISOString();
+    return this.save({
+      ...existing,
+      status: targetStatus,
+      verified: true,
+      verifiedAt: existing.verifiedAt || now,
+      activatedAt: targetStatus === 'active' ? existing.activatedAt || now : undefined,
+      updatedAt: now,
+    });
   }
 
   remove(platform: PlatformId, categoryKey: string): boolean {
@@ -591,6 +679,7 @@ export class CategoryRecipeStore {
         try {
           const r = JSON.parse(fs.readFileSync(path.join(dir, entry), 'utf8')) as CategoryRecipe;
           if (!r || r.version !== 1) continue;
+          const status = normalizeRecipeStatus(r);
           const optionAliasCount = Object.values(r.optionAliases || {}).reduce(
             (sum, m) => sum + Object.keys(m || {}).length,
             0,
@@ -599,9 +688,11 @@ export class CategoryRecipeStore {
             platform: r.platform,
             categoryKey: r.categoryKey,
             categoryPath: r.categoryPath,
-            verified: Boolean(r.verified),
+            status,
+            verified: status !== 'candidate',
             updatedAt: r.updatedAt,
             verifiedAt: r.verifiedAt,
+            activatedAt: r.activatedAt,
             model: r.model,
             fieldAliasCount: Object.keys(r.fieldAliases || {}).length,
             optionAliasCount,
@@ -650,35 +741,39 @@ export class CategoryRecipeStore {
       for (const [k, v] of Object.entries(r.safeDefaults as Record<string, unknown>)) {
         const key = text(k);
         const val = text(v);
-        if (key && val && val.length <= MAX_SAFE_VALUE_LEN && !isSensitiveComplianceField(key))
-          safeDefaults[key] = val;
+        if (isAllowedSafeDefault(undefined, key, val)) safeDefaults[key] = val;
       }
     }
     const extractors: CategoryExtractorRule[] = Array.isArray(r.extractors)
       ? (r.extractors as Record<string, unknown>[])
           .filter((x) => x && typeof x === 'object' && isSafeRegex(String(x.regex || '')))
-          .map((x) => ({
-            targetProp: text(x.targetProp),
-            source: (x.source === 'title' || x.source === 'spec' || x.source === 'title+spec'
-              ? x.source
-              : 'title+spec') as CategoryExtractorRule['source'],
-            regex: String(x.regex).trim(),
-            ...(typeof x.group === 'number' ? { group: x.group } : {}),
-            ...(text(x.template) ? { template: text(x.template) } : {}),
-          }))
+          .map((x) => {
+            const tpl = text(x.template);
+            return {
+              targetProp: text(x.targetProp),
+              source: (x.source === 'title' || x.source === 'spec' || x.source === 'title+spec'
+                ? x.source
+                : 'title+spec') as CategoryExtractorRule['source'],
+              regex: String(x.regex).trim(),
+              ...(typeof x.group === 'number' ? { group: x.group } : {}),
+              ...(tpl && tpl.length <= MAX_SAFE_VALUE_LEN ? { template: tpl } : {}),
+            };
+          })
           .filter((x) => Boolean(x.targetProp))
       : [];
 
+    // 外部导入规则一律先落为 verified（验证通过 · 待人工正式启用），不直接静默生效。
     const clean: CategoryRecipe = {
       version: 1,
       platform,
       categoryKey,
       categoryPath: text(r.categoryPath) || categoryKey,
       schemaHash: text(r.schemaHash) || '',
-      verified: Boolean(r.verified),
+      status: 'verified',
+      verified: true,
       createdAt: text(r.createdAt) || now,
       updatedAt: now,
-      verifiedAt: text(r.verifiedAt) || undefined,
+      verifiedAt: text(r.verifiedAt) || now,
       model: text(r.model) || undefined,
       fieldAliases:
         r.fieldAliases && typeof r.fieldAliases === 'object' && !Array.isArray(r.fieldAliases)
@@ -770,6 +865,7 @@ function extractSingleJsonObject(raw: string): Record<string, unknown> {
 export class CategoryAttributeAgent {
   /** 同平台同类目串行排队，避免多店并发同时命中同一新类目时重复调用模型与覆盖写盘。 */
   private readonly categoryLocks = new Map<string, Promise<unknown>>();
+  private readonly autoActivateByKey = new Map<string, boolean>();
 
   constructor(
     private readonly store: CategoryRecipeStore,
@@ -792,12 +888,60 @@ export class CategoryAttributeAgent {
     return this.store;
   }
 
-  markVerified(platform: PlatformId, categoryKey: string): void {
+  /**
+   * 供页面模式（如淘宝）在决定是否展开扫描下拉框可选项之前快速判断：
+   * 若本地已有同结构指纹的正式启用（或待人工启用）规则，就跳过多余的 DOM 下拉展开探测；
+   * 若类目是新类目、停留在未验证候选态，或页面字段结构发生变化，则触发探测。
+   */
+  needsOptionProbe(
+    platform: PlatformId,
+    categoryKey: string,
+    schemaFields: CategoryFieldSpec[],
+    schemaHashOverride?: string,
+  ): boolean {
+    if (!categoryKey || !schemaFields.length) return false;
     const existing = this.store.get(platform, categoryKey);
-    if (!existing) return;
-    if (existing.verified) return;
+    if (!existing) return true;
+    if (existing.status === 'candidate') return true;
+    const hash = schemaHashOverride || computeSchemaHash(schemaFields);
+    if (existing.schemaHash && existing.schemaHash !== hash) return true;
+    return false;
+  }
+
+  /**
+   * 仅在真实草稿保存并读回成功后调用：
+   * - 首次新类目：由 candidate 晋升为 verified（若用户开启了 autoActivateVerified 则直接 active）；
+   * - 已正式启用类目的增量补丁/改版候选：验证通过后合入并保持 active。
+   */
+  markVerified(
+    platform: PlatformId,
+    categoryKey: string,
+    candidateRecipe?: CategoryRecipe,
+    options?: { autoActivate?: boolean },
+  ): CategoryRecipe | undefined {
+    const existing = this.store.get(platform, categoryKey);
+    const source = candidateRecipe || existing;
+    if (!source) return undefined;
+
     const now = new Date().toISOString();
-    this.store.save({ ...existing, verified: true, verifiedAt: now, updatedAt: now });
+    const key = `${platform}:${categoryKey}`;
+    const shouldActivate =
+      existing?.status === 'active' ||
+      Boolean(options?.autoActivate ?? this.autoActivateByKey.get(key) ?? false);
+    this.autoActivateByKey.delete(key);
+    const nextStatus: CategoryRecipeStatus = shouldActivate ? 'active' : 'verified';
+
+    const committed: CategoryRecipe = {
+      ...source,
+      platform,
+      categoryKey,
+      status: nextStatus,
+      verified: true,
+      verifiedAt: now,
+      activatedAt: nextStatus === 'active' ? existing?.activatedAt || now : undefined,
+      updatedAt: now,
+    };
+    return this.store.save(committed);
   }
 
   async resolveForCategory(input: {
@@ -805,6 +949,7 @@ export class CategoryAttributeAgent {
     categoryKey: string;
     categoryPath: string;
     schemaFields: CategoryFieldSpec[];
+    schemaHashOverride?: string;
     product: Pick<
       Partial<Product>,
       'title' | 'brand' | 'material' | 'audience' | 'foldable' | 'skus' | 'attributes'
@@ -826,54 +971,75 @@ export class CategoryAttributeAgent {
     categoryKey: string;
     categoryPath: string;
     schemaFields: CategoryFieldSpec[];
+    schemaHashOverride?: string;
     product: Pick<
       Partial<Product>,
       'title' | 'brand' | 'material' | 'audience' | 'foldable' | 'skus' | 'attributes'
     >;
     log?: (message: string) => void;
   }): Promise<CategoryResolveResult> {
-    const { platform, categoryKey, categoryPath, schemaFields, product, log } = input;
+    const { platform, categoryKey, categoryPath, schemaFields, schemaHashOverride, product, log } =
+      input;
 
-    const currentHash = computeSchemaHash(schemaFields);
+    const currentHash = schemaHashOverride || computeSchemaHash(schemaFields);
     const existing = this.store.get(platform, categoryKey);
     const schemaDrifted = Boolean(
       existing && existing.schemaHash && existing.schemaHash !== currentHash,
     );
 
-    // 1. 优先尝试确定性本地规则（0 Token、0 延迟）
-    const localAttempt = applyCategoryRecipe(product, schemaFields, existing);
-    const hasGaps =
-      localAttempt.unresolvedRequired.length > 0 || localAttempt.unmatchedOptions.length > 0;
+    // 1. 只有「正式启用（active）」且结构未变的规则，才能直接零 AI 命中缓存复用
+    if (existing?.status === 'active' && !schemaDrifted) {
+      const activeAttempt = applyCategoryRecipe(product, schemaFields, existing);
+      const hasGaps =
+        activeAttempt.unresolvedRequired.length > 0 || activeAttempt.unmatchedOptions.length > 0;
+      if (!hasGaps) {
+        return {
+          usedAgent: false,
+          reason: 'recipe_hit',
+          ...activeAttempt,
+          recipe: existing,
+        };
+      }
+    }
 
-    if (existing && !schemaDrifted && !hasGaps) {
+    // 2. 已通过草稿验证但尚未「正式启用（verified）」且结构未变：不静默复用，也不重复调模型覆盖
+    if (existing?.status === 'verified' && !schemaDrifted) {
+      const plain = applyCategoryRecipe(product, schemaFields, undefined);
+      log?.(
+        `类目「${categoryPath || categoryKey}」已有验证通过的规则，尚未正式启用；请在「设置 → 新类目自适配 Agent」核对后点击「正式启用」以开启零 AI 复用`,
+      );
       return {
         usedAgent: false,
-        reason: 'recipe_hit',
-        ...localAttempt,
+        reason: 'awaiting_activation',
+        ...plain,
         recipe: existing,
       };
     }
 
-    // 2. 仅在「新类目」「平台改版」「出现未命中新同义词/缺必填项」时考虑唤醒 Agent
+    // 3. 候选规则（candidate）绝不跨任务复用：若之前保存失败停在 candidate，重新按需评估
+    const activeBase = existing?.status === 'active' ? existing : undefined;
+    const localAttempt = applyCategoryRecipe(product, schemaFields, activeBase);
+
     const runner = await this.getRunner();
     if (!runner) {
       return {
         usedAgent: false,
         reason: 'unconfigured',
         ...localAttempt,
-        recipe: existing,
+        recipe: activeBase,
       };
     }
+    this.autoActivateByKey.set(`${platform}:${categoryKey}`, Boolean(runner.autoActivateVerified));
     if (!runner.enabled) {
       return {
         usedAgent: false,
         reason: 'disabled',
         ...localAttempt,
-        recipe: existing,
+        recipe: activeBase,
       };
     }
 
-    const triggerReason: 'new_category' | 'schema_changed' | 'incremental_synonym' = !existing
+    const triggerReason: 'new_category' | 'schema_changed' | 'incremental_synonym' = !activeBase
       ? 'new_category'
       : schemaDrifted
         ? 'schema_changed'
@@ -881,10 +1047,10 @@ export class CategoryAttributeAgent {
 
     log?.(
       triggerReason === 'new_category'
-        ? `发现未适配新类目「${categoryPath || categoryKey}」，自动调用 Agent 生成本地类目规则（仅首次）`
+        ? `发现未适配新类目「${categoryPath || categoryKey}」，自动调用 Agent 生成候选类目规则（草稿验证通过前不会复用）`
         : triggerReason === 'schema_changed'
-          ? `检测到类目「${categoryPath || categoryKey}」后台属性结构变化，调用 Agent 增量更新规则`
-          : `类目「${categoryPath || categoryKey}」遇到未缓存的选项/必填项，调用 Agent 增量补充规则`,
+          ? `检测到类目「${categoryPath || categoryKey}」后台属性结构变化，调用 Agent 生成候选更新规则`
+          : `类目「${categoryPath || categoryKey}」遇到未缓存的选项/必填项，调用 Agent 生成增量候选规则`,
     );
 
     try {
@@ -910,12 +1076,13 @@ export class CategoryAttributeAgent {
         {
           role: 'system',
           content: [
-            '你是电商类目属性规则生成助手，目标是为一个新类目沉淀可复用的声明式 JSON 适配规则，让后续同类目商品无需再次调用模型。',
+            '你是电商类目属性规则生成助手，目标是为一个新类目生成可复用的声明式 JSON 适配规则，让后续同类目商品在人工确认启用后无需再次调用模型。',
             '严格要求：',
             '1. 仅输出一个纯 JSON 对象，不要 Markdown 代码块、解释或多余文字。',
-            '2. 返回字段：fieldAliases（商品常见属性名 -> 平台属性名）、optionAliases（平台属性名 -> {原写法: 平台合法选项名}，目标值必须严格存在于该字段的 options 中）、extractors（[{targetProp, source:"title"|"spec"|"title+spec", regex, group?, template?}]，从标题或规格提取通用规律的简单安全正则）、safeDefaults（仅限绝对无合规风险的常规选项）、manualRequired（无法推导且涉及品牌/3C/许可证/生产批文/保质期/成分/执行标准等合规字段的必填属性名数组）。',
+            '2. 返回字段：fieldAliases（商品常见属性名 -> 平台属性名）、optionAliases（平台属性名 -> {原写法: 平台合法选项名}，目标值必须严格存在于该字段的 options 中）、extractors（[{targetProp, source:"title"|"spec"|"title+spec", regex, group?, template?}]，从标题或规格提取通用规律的简单安全正则）、safeDefaults（仅限绝对无风险的类目通用保守默认值）、manualRequired（涉及品牌/3C/许可证/批文/保质期/成分/执行标准等合规字段的必填属性名数组）。',
             '3. 严禁编造 3C 认证编号、许可证、品牌、执行标准、保质期、成分等任何合规信息，这类字段绝不可放入 safeDefaults，必须放入 manualRequired。',
-            '4. 只针对当前缺失或未匹配的字段给出增量规则即可，不要凭空猜测不确定的值。',
+            '4. 严禁把当前单个样本商品的普通属性（如颜色、材质、接口、线长、款式、规格、适用人群、是否支持快充=是、是否防水=是 等单品特征或肯定性功能宣称）误判为整个类目的 safeDefaults；safeDefaults 只允许放该类目唯一固定选项，或保守无宣称的否定/常规项（如 是否定制=否、是否含赠品=否）。单品特征必须用 fieldAliases / optionAliases / extractors 表达。',
+            '5. 只针对当前缺失或未匹配的字段给出增量规则即可，不要凭空猜测不确定的值。',
           ].join('\n'),
         },
         {
@@ -928,12 +1095,12 @@ export class CategoryAttributeAgent {
             unmatchedOptions: localAttempt.unmatchedOptions,
             schemaFields: compactSchema,
             sampleProduct,
-            existingRecipeSummary: existing
+            existingRecipeSummary: activeBase
               ? {
-                  fieldAliases: existing.fieldAliases,
-                  optionAliases: existing.optionAliases,
-                  extractors: existing.extractors,
-                  safeDefaults: existing.safeDefaults,
+                  fieldAliases: activeBase.fieldAliases,
+                  optionAliases: activeBase.optionAliases,
+                  extractors: activeBase.extractors,
+                  safeDefaults: activeBase.safeDefaults,
                 }
               : null,
           }),
@@ -951,7 +1118,7 @@ export class CategoryAttributeAgent {
       if (runner.apiKey && JSON.stringify(sanitized).includes(runner.apiKey)) {
         throw new Error('模型回答包含凭据信息，已拦截');
       }
-      const merged = mergeRecipePatch(existing, sanitized, {
+      const candidateRecipe = mergeRecipePatch(activeBase, sanitized, {
         platform,
         categoryKey,
         categoryPath,
@@ -959,17 +1126,23 @@ export class CategoryAttributeAgent {
         model: runner.model,
         resetOnSchemaDrift: schemaDrifted,
       });
-      this.store.save(merged);
 
-      const applied = applyCategoryRecipe(product, schemaFields, merged);
+      // 关键防污染规则：
+      // - 首次新类目（磁盘尚无 active 规则）：先保存为 status='candidate' 供界面查看，但绝不被其他任务当作缓存复用；
+      // - 已有 active 规则的增量/改版更新：绝不覆盖磁盘上正在运行的 active 规则，只在本次草稿成功调用 markVerified 时才合入！
+      if (!activeBase) {
+        this.store.save(candidateRecipe);
+      }
+
+      const applied = applyCategoryRecipe(product, schemaFields, candidateRecipe);
       log?.(
-        `类目规则已沉淀至本机（映射 ${Object.keys(merged.fieldAliases).length} 项、同义词 ${Object.values(merged.optionAliases).reduce((n, m) => n + Object.keys(m).length, 0)} 项、提取器 ${merged.extractors.length} 条），后续同类目将零 AI 消耗直接执行`,
+        `已生成候选类目规则（映射 ${Object.keys(candidateRecipe.fieldAliases).length} 项、同义词 ${Object.values(candidateRecipe.optionAliases).reduce((n, m) => n + Object.keys(m).length, 0)} 项、提取器 ${candidateRecipe.extractors.length} 条），待本次草稿保存验证通过后晋升`,
       );
       return {
         usedAgent: true,
         reason: triggerReason,
         ...applied,
-        recipe: merged,
+        recipe: candidateRecipe,
       };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -978,7 +1151,7 @@ export class CategoryAttributeAgent {
         usedAgent: false,
         reason: 'agent_failed',
         ...localAttempt,
-        recipe: existing,
+        recipe: activeBase,
         warning: msg,
       };
     }
@@ -1144,9 +1317,15 @@ export function schemaFieldsFromPdd(template: unknown): CategoryFieldSpec[] {
   return fields;
 }
 
-/** 将淘宝页面扫描到的类目属性字段转为统一 CategoryFieldSpec[] */
+/** 将淘宝页面扫描到的类目属性字段（含展开探测到的下拉可选项）转为统一 CategoryFieldSpec[] */
 export function schemaFieldsFromTaobao(
-  pageFields: Array<{ id: string; label: string; value: string; options?: string[] }>,
+  pageFields: Array<{
+    id: string;
+    label: string;
+    value: string;
+    hasSelect?: boolean;
+    options?: string[];
+  }>,
 ): CategoryFieldSpec[] {
   const fields: CategoryFieldSpec[] = [];
   const seen = new Set<string>();
@@ -1155,12 +1334,19 @@ export function schemaFieldsFromTaobao(
     const name = normalizeFieldName(raw.label);
     if (!name || seen.has(name)) continue;
     seen.add(name);
+    const options = [...new Set((raw.options || []).map((o) => text(o)).filter(Boolean))];
+    const controlType: CategoryControlType =
+      options.length || raw.hasSelect === true
+        ? 'select'
+        : raw.hasSelect === false
+          ? 'text'
+          : 'unknown';
     fields.push({
       id: raw.id || name,
       name,
       required,
-      controlType: raw.options?.length ? 'select' : 'unknown',
-      ...(raw.options?.length ? { options: raw.options } : {}),
+      controlType,
+      ...(options.length ? { options } : {}),
     });
   }
   return fields;

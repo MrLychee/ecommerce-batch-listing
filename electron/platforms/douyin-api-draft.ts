@@ -20,6 +20,7 @@ import { runSiteSave } from './douyin-site-save';
 import {
   type CategoryAttributeAgent,
   type CategoryFieldSpec,
+  type CategoryRecipe,
   schemaFieldsFromDouyin,
 } from '../category-attribute-agent';
 
@@ -2224,6 +2225,7 @@ export class DouyinApiDraft {
     );
     const derived = plugin.deriveAttributes({ product: p, profile: cfg });
     p.attributes = { ...derived, ...manual } as unknown as typeof p.attributes;
+    let adaptedRecipe: CategoryRecipe | undefined;
     if (this.categoryAgent) {
       const schemaFields = schemaFieldsFromDouyin(schema);
       const adapted = await this.categoryAgent.resolveForCategory({
@@ -2234,6 +2236,7 @@ export class DouyinApiDraft {
         product: p,
         log: (message) => context.patch({}, message),
       });
+      adaptedRecipe = adapted.recipe;
       if (Object.keys(adapted.attributes).length) {
         p.attributes = mergeAdaptedDouyinAttributes(
           derived,
@@ -2421,7 +2424,7 @@ export class DouyinApiDraft {
     // 请求就是站点自己发的，风控不拦（实测见文档 51）。
     if (cfg.save.mode === 'site') {
       await this.siteSaveFlow(t, shop, context, cfg, schema, p, body, imageUrls);
-      this.categoryAgent?.markVerified('douyin', leaf);
+      if (adaptedRecipe) this.categoryAgent?.markVerified('douyin', leaf, adaptedRecipe);
       return;
     }
 
@@ -2499,13 +2502,13 @@ export class DouyinApiDraft {
       if (!cfg.save.fallbackSite || !/110102164|非官方途径/.test(msg)) throw e;
       context.patch({}, '直发撞到风控（110102164），自动改走 site 通道重存');
       await this.siteSaveFlow(t, shop, context, cfg, schema, p, body, imageUrls);
-      this.categoryAgent?.markVerified('douyin', leaf);
+      if (adaptedRecipe) this.categoryAgent?.markVerified('douyin', leaf, adaptedRecipe);
       return;
     }
 
     // 用保存返回的编号读回：context.patch 不会改这个 t 对象，别拿 t.apiDraft 去读
     await this.readbackWithRetry(t, shop, context, saved, options);
-    this.categoryAgent?.markVerified('douyin', leaf);
+    if (adaptedRecipe) this.categoryAgent?.markVerified('douyin', leaf, adaptedRecipe);
   }
 
   /**

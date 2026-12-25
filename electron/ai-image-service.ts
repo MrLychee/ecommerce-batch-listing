@@ -228,7 +228,7 @@ export class AiImageService {
 
   async distillStyle(input: {
     assetId: string;
-    slotKind?: 'hero' | 'carousel' | 'detail';
+    slotKind?: 'auto' | 'hero' | 'carousel' | 'detail';
     hintName?: string;
   }): Promise<DistilledStyleResult & { asset: Asset }> {
     const id = String(input?.assetId || '').trim();
@@ -243,7 +243,7 @@ export class AiImageService {
         backend,
         imageBytes: Buffer.from(preview.base64, 'base64'),
         mimeType: preview.mimeType,
-        slotKind: input.slotKind || 'hero',
+        slotKind: input.slotKind || 'auto',
         hintName: input.hintName,
       },
       this.deps.providerDeps,

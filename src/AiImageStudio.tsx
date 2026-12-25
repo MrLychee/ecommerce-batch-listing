@@ -144,6 +144,21 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
     'tech_rim_light_poster',
   ]);
   const [distillTargetPool, setDistillTargetPool] = useState<AiPromptSlotKind>('hero');
+  const [distillModalOpen, setDistillModalOpen] = useState(false);
+  const [distillSourceTab, setDistillSourceTab] = useState<'upload' | 'library'>('upload');
+  const [distillAsset, setDistillAsset] = useState<Asset | null>(null);
+  const [distillSlotChoice, setDistillSlotChoice] = useState<'auto' | AiPromptSlotKind>('auto');
+  const [distillHintName, setDistillHintName] = useState('');
+  const [distillDragOver, setDistillDragOver] = useState(false);
+  const [distillPreview, setDistillPreview] = useState<{
+    slotKind: AiPromptSlotKind;
+    name: string;
+    tag: string;
+    desc: string;
+    prompt: string;
+    previewUrl: string;
+    strippedEntities: string[];
+  } | null>(null);
   const [savingPresetOpen, setSavingPresetOpen] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
 
@@ -386,6 +401,114 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
       if (!asset) return;
       setStyleRefAsset(asset);
       onNotice('已设置风格参考图：生图时将锁定产品实拍图外观，同时复刻该图构图与光影');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const openDistillModal = (initialPool?: 'auto' | AiPromptSlotKind) => {
+    setError('');
+    setDistillPreview(null);
+    setDistillAsset(null);
+    setDistillHintName('');
+    setDistillSlotChoice(initialPool || (galleryPool === 'all' ? 'auto' : galleryPool));
+    setDistillSourceTab('upload');
+    if (productsWithImages.length) {
+      setLibraryStyleProductId((prev) =>
+        productsWithImages.some((p) => p.id === prev) ? prev : productsWithImages[0].id,
+      );
+    }
+    setDistillModalOpen(true);
+  };
+
+  const handleDropDistillFile = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setError('');
+    try {
+      const imported = await window.desktop.aiImageImportRefPaths([files[0]]);
+      if (imported[0]) {
+        setDistillAsset(imported[0]);
+        setDistillPreview(null);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const handlePickDistillLocalFile = async () => {
+    setError('');
+    try {
+      const asset = await window.desktop.aiImagePickLocalResult();
+      if (asset) {
+        setDistillAsset(asset);
+        setDistillPreview(null);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const handleRunModalDistill = async () => {
+    if (distillingStyle) return;
+    if (!distillAsset) {
+      setError('请先拖入或选择一张要蒸馏的参考图片');
+      return;
+    }
+    setError('');
+    setDistillingStyle(true);
+    try {
+      const res = await window.desktop.aiImageDistillStyle({
+        assetId: distillAsset.id,
+        slotKind: distillSlotChoice,
+        hintName: distillHintName.trim() || undefined,
+      });
+      setDistillPreview({
+        slotKind: res.slotKind,
+        name: res.name,
+        tag: res.tag,
+        desc: res.desc,
+        prompt: res.prompt,
+        previewUrl: res.asset.url || distillAsset.url,
+        strippedEntities: res.spec?.strippedEntities || [],
+      });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setDistillingStyle(false);
+    }
+  };
+
+  const handleSaveModalDistill = () => {
+    if (!distillPreview) return;
+    try {
+      const next = saveCustomAiPromptPreset({
+        name: distillPreview.name,
+        prompt: distillPreview.prompt,
+        slotKind: distillPreview.slotKind,
+        tag: distillPreview.tag,
+        desc: distillPreview.desc,
+        previewUrl: distillPreview.previewUrl,
+      });
+      setCustomPresets(next);
+      const created = next[0];
+      if (created) {
+        if (distillPreview.slotKind === 'hero') setPickedHeroId(created.id);
+        else if (distillPreview.slotKind === 'carousel') {
+          setPickedCarouselIds((prev) =>
+            prev.includes(created.id) ? prev : [...prev, created.id],
+          );
+        } else {
+          setPickedDetailIds((prev) =>
+            prev.includes(created.id) ? prev : [...prev, created.id],
+          );
+        }
+      }
+      setDistillModalOpen(false);
+      setCanvasView('presets');
+      setGalleryPool(distillPreview.slotKind);
+      onNotice(
+        `已存入「${AI_PROMPT_SLOT_KIND_LABELS[distillPreview.slotKind]}」并自动加入组合栏`,
+      );
     } catch (e) {
       setError((e as Error).message);
     }
@@ -1667,50 +1790,29 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                       </p>
                     </div>
                     <div className="button-group" style={{ flexShrink: 0 }}>
-                      {productsWithImages.length ? (
-                        <>
-                          <button
-                            type="button"
-                            className="button primary small"
-                            disabled={distillingStyle || distillingSuite || batchRunning}
-                            onClick={() => {
-                              setDistillTargetPool(galleryPool === 'all' ? 'hero' : galleryPool);
-                              openLibraryStylePicker('distill');
-                            }}
-                          >
-                            {distillingStyle ? (
-                              <LoaderCircle size={13} className="spin" />
-                            ) : (
-                              <Sparkles size={13} strokeWidth={1.75} />
-                            )}
-                            {distillingStyle
-                              ? '正在结构化蒸馏…'
-                              : `从商品库蒸馏→${galleryPool === 'carousel' ? '轮播池' : galleryPool === 'detail' ? '详情池' : '主图池'}`}
-                          </button>
-                          <button
-                            type="button"
-                            className="button small"
-                            disabled={distillingSuite || distillingStyle || batchRunning}
-                            onClick={() => openLibraryStylePicker('suite')}
-                          >
-                            {distillingSuite ? '整套蒸馏中…' : '整款一键蒸馏'}
-                          </button>
-                        </>
-                      ) : null}
                       <button
                         type="button"
-                        className="button small"
-                        disabled={distillingSuite || distillingStyle || batchRunning}
-                        onClick={() =>
-                          void handleDistillStyle(
-                            undefined,
-                            galleryPool === 'all' ? 'hero' : galleryPool,
-                          )
-                        }
+                        className="button primary small"
+                        disabled={distillingStyle || distillingSuite || batchRunning}
+                        onClick={() => openDistillModal('auto')}
                       >
-                        <Wand2 size={13} strokeWidth={1.75} />
-                        + 本地图蒸馏
+                        <Wand2 size={13} strokeWidth={1.75} />+ 蒸馏新模板
                       </button>
+                      {productsWithImages.length ? (
+                        <button
+                          type="button"
+                          className="button small"
+                          disabled={distillingSuite || distillingStyle || batchRunning}
+                          onClick={() => openLibraryStylePicker('suite')}
+                        >
+                          {distillingSuite ? (
+                            <LoaderCircle size={13} className="spin" />
+                          ) : (
+                            <Sparkles size={13} strokeWidth={1.75} />
+                          )}
+                          {distillingSuite ? '整套蒸馏中…' : '整款一键蒸馏'}
+                        </button>
+                      ) : null}
                     </div>
                   </div>
 
@@ -2352,6 +2454,229 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
           </footer>
         </section>
       </div>
+
+      {distillModalOpen ? (
+        <Modal title="风格蒸馏工作台 · 拖图提取可复用模板" onClose={() => setDistillModalOpen(false)}>
+          <div className="ai-distill-modal">
+            {/* 1. 选择图片来源：拖拽本地图 / 从已保存商品库选 */}
+            <div className="ai-distill-tabs">
+              <button
+                type="button"
+                className={`ai-preset-tab ${distillSourceTab === 'upload' ? 'active' : ''}`}
+                onClick={() => setDistillSourceTab('upload')}
+              >
+                拖入或上传本地图片
+              </button>
+              {productsWithImages.length ? (
+                <button
+                  type="button"
+                  className={`ai-preset-tab ${distillSourceTab === 'library' ? 'active' : ''}`}
+                  onClick={() => setDistillSourceTab('library')}
+                >
+                  从商品库选主图 / 详情图
+                </button>
+              ) : null}
+            </div>
+
+            {distillSourceTab === 'upload' ? (
+              <div
+                className={`ai-dropzone ai-distill-dropzone ${distillDragOver ? 'dragover' : ''}`}
+                onClick={() => void handlePickDistillLocalFile()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDistillDragOver(true);
+                }}
+                onDragLeave={() => setDistillDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDistillDragOver(false);
+                  void handleDropDistillFile(e.dataTransfer.files);
+                }}
+              >
+                {distillAsset ? (
+                  <div className="ai-distill-picked">
+                    <img src={distillAsset.url} alt={distillAsset.name} />
+                    <div>
+                      <strong>已选参考图：{distillAsset.name}</strong>
+                      <span>点击或重新拖入图片可替换</span>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <Upload size={18} strokeWidth={1.75} />
+                    <div>
+                      <strong>把爆款参考图拖到这里，或点击选择本地图片</strong>
+                      <span>支持 PNG / JPG · 系统会自动剥离原商品与品牌文字，只保留风格基因</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="ai-distill-library-box">
+                <select
+                  value={libraryPickerProduct?.id || ''}
+                  onChange={(e) => setLibraryStyleProductId(e.target.value)}
+                >
+                  {productsWithImages.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code} · {p.title || '未命名商品'}（主图 {p.main.length} / 详情 {p.detail.length}）
+                    </option>
+                  ))}
+                </select>
+                <div className="ai-distill-lib-grid">
+                  {libraryPickerGroups.flatMap((g) =>
+                    g.assets.map((asset, idx) => (
+                      <button
+                        key={`${g.label}-${asset.id}-${idx}`}
+                        type="button"
+                        className={`ai-lib-picker-tile ${distillAsset?.id === asset.id ? 'selected' : ''}`}
+                        onClick={() => {
+                          setDistillAsset(asset);
+                          setDistillPreview(null);
+                        }}
+                      >
+                        <img src={asset.url} alt={asset.name} />
+                        <span>
+                          {g.label.replace('商品', '').replace('宝贝', '')} {idx + 1}
+                        </span>
+                      </button>
+                    )),
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 2. 选择目标模板归属：自动识别 / 主图 / 轮播 / 详情 */}
+            <div className="ai-distill-row">
+              <div className="ai-field" style={{ flex: 1, marginTop: 0 }}>
+                <span className="ai-sub-label">模板归属图位</span>
+                <div className="ai-distill-kind-group">
+                  {(
+                    [
+                      ['auto', '自动识别（推荐）'],
+                      ['hero', '主图（首图）'],
+                      ['carousel', '轮播图'],
+                      ['detail', '详情图'],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={`ai-preset-tab ${distillSlotChoice === k ? 'active' : ''}`}
+                      onClick={() => setDistillSlotChoice(k)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="ai-field" style={{ width: 190, marginTop: 0 }}>
+                <label>
+                  模板名称（选填）
+                  <input
+                    value={distillHintName}
+                    onChange={(e) => setDistillHintName(e.target.value)}
+                    placeholder="留空由 AI 自动命名"
+                    maxLength={32}
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* 3. 蒸馏结果预览与确认入池 */}
+            {distillPreview ? (
+              <div className="ai-distill-result">
+                <div className="ai-distill-result-head">
+                  <strong>已提取结构化模板</strong>
+                  <span className="ai-combo-pill on">
+                    归入：{AI_PROMPT_SLOT_KIND_LABELS[distillPreview.slotKind]}
+                  </span>
+                </div>
+                {distillPreview.strippedEntities.length ? (
+                  <div className="ai-distill-stripped">
+                    已自动剥离原商品/品牌词：{distillPreview.strippedEntities.join('、')}
+                  </div>
+                ) : null}
+                <div className="ai-distill-row">
+                  <div className="ai-field" style={{ flex: 1, marginTop: 0 }}>
+                    <label>
+                      模板名称
+                      <input
+                        value={distillPreview.name}
+                        onChange={(e) =>
+                          setDistillPreview((p) => (p ? { ...p, name: e.target.value } : p))
+                        }
+                      />
+                    </label>
+                  </div>
+                  <div className="ai-field" style={{ width: 180, marginTop: 0 }}>
+                    <label>
+                      调整存入池子
+                      <select
+                        value={distillPreview.slotKind}
+                        onChange={(e) =>
+                          setDistillPreview((p) =>
+                            p ? { ...p, slotKind: e.target.value as AiPromptSlotKind } : p,
+                          )
+                        }
+                      >
+                        <option value="hero">主图模板（首图）</option>
+                        <option value="carousel">轮播图模板（主图2~5）</option>
+                        <option value="detail">详情图模板（竖屏）</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+                <div className="ai-field" style={{ marginTop: 6 }}>
+                  <label>
+                    蒸馏出的可复用提示词（可微调）
+                    <textarea
+                      rows={4}
+                      value={distillPreview.prompt}
+                      onChange={(e) =>
+                        setDistillPreview((p) => (p ? { ...p, prompt: e.target.value } : p))
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="button-group" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
+              <button
+                type="button"
+                className="button"
+                onClick={() => setDistillModalOpen(false)}
+              >
+                关闭
+              </button>
+              <button
+                type="button"
+                className={`button ${distillPreview ? '' : 'primary'}`}
+                disabled={distillingStyle || !distillAsset}
+                onClick={() => void handleRunModalDistill()}
+              >
+                {distillingStyle ? (
+                  <LoaderCircle size={14} className="spin" />
+                ) : (
+                  <Wand2 size={14} strokeWidth={1.75} />
+                )}
+                {distillingStyle ? '正在结构化蒸馏…' : distillPreview ? '重新蒸馏' : '开始蒸馏'}
+              </button>
+              {distillPreview ? (
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={handleSaveModalDistill}
+                >
+                  <Check size={14} strokeWidth={2} />
+                  存入模板池并加入组合
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </Modal>
+      ) : null}
 
       {libraryStylePickerMode ? (
         <Modal

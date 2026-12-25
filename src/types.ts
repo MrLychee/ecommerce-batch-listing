@@ -690,7 +690,7 @@ export interface DesktopApi {
   ): Promise<{ asset: Asset; durationMs: number }>;
   aiImageDistillStyle(input: {
     assetId: string;
-    slotKind?: 'hero' | 'carousel' | 'detail';
+    slotKind?: 'auto' | 'hero' | 'carousel' | 'detail';
     hintName?: string;
   }): Promise<{
     slotKind: 'hero' | 'carousel' | 'detail';

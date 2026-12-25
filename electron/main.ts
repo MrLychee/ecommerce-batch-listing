@@ -1669,8 +1669,11 @@ else {
       );
       handler(
         'aiImage:distillStyle',
-        (input: { assetId: string; slotKind?: 'hero' | 'carousel' | 'detail'; hintName?: string }) =>
-          aiImageService.distillStyle(input),
+        (input: {
+          assetId: string;
+          slotKind?: 'auto' | 'hero' | 'carousel' | 'detail';
+          hintName?: string;
+        }) => aiImageService.distillStyle(input),
       );
       handler('aiImage:distillProductSuite', (input: { productId: string }) =>
         aiImageService.distillProductSuite(input),

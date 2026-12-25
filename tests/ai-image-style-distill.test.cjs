@@ -39,6 +39,19 @@ test('parseDistilledStyleReply 执行结构化证据提取、主体泄漏清洗�
   assert.ok(parsed.prompt.includes('3:4竖版电商详情页'));
   assert.ok(parsed.prompt.includes('{{product}}'));
   assert.ok(parsed.prompt.includes('{{sellingPoints}}'));
+
+  // auto 自动识别模式：按模型 recommendedSlotKind 自动归入对应池子
+  const autoParsed = parseDistilledStyleReply(
+    JSON.stringify({
+      recommendedSlotKind: 'carousel',
+      name: '四宫格多场景轮播',
+      visualAnchors: ['2x2四宫格居中展示目标商品'],
+      lighting: '自然日光',
+    }),
+    'auto',
+  );
+  assert.equal(autoParsed.slotKind, 'carousel');
+  assert.equal(autoParsed.tag, '轮播模板');
 });
 
 test('buildDualReferencePrompt 在携带风格参考图时注入双图分工约束', () => {

@@ -654,7 +654,8 @@ export function installDevBrowserShim(): void {
     },
     aiImageCancel: async () => ({ cancelled: 0 }),
     aiImageDistillStyle: async (input) => ({
-      slotKind: input?.slotKind || 'hero',
+      slotKind:
+        input?.slotKind && input.slotKind !== 'auto' ? input.slotKind : 'hero',
       name: '开发预览风格',
       tag: '主图模板',
       desc: '预览模式蒸馏示例风格',

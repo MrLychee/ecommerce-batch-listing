@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -92,7 +93,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
   const [styleRefAsset, setStyleRefAsset] = useState<Asset | null>(null);
   const [distillingStyle, setDistillingStyle] = useState(false);
   const [libraryStylePickerMode, setLibraryStylePickerMode] = useState<
-    null | 'distill' | 'styleRef' | 'suite'
+    null | 'styleRef' | 'suite'
   >(null);
   const [libraryStyleProductId, setLibraryStyleProductId] = useState('');
   const [distillingSuite, setDistillingSuite] = useState(false);
@@ -143,7 +144,6 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
     'apparel_craft_detail',
     'tech_rim_light_poster',
   ]);
-  const [distillTargetPool, setDistillTargetPool] = useState<AiPromptSlotKind>('hero');
   const [distillModalOpen, setDistillModalOpen] = useState(false);
   const [distillSourceTab, setDistillSourceTab] = useState<'upload' | 'library'>('upload');
   const [distillAsset, setDistillAsset] = useState<Asset | null>(null);
@@ -281,7 +281,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
     [products],
   );
 
-  const openLibraryStylePicker = (mode: 'distill' | 'styleRef' | 'suite') => {
+  const openLibraryStylePicker = (mode: 'styleRef' | 'suite') => {
     if (!productsWithImages.length) {
       setError('当前商品资料库中还没有已保存的商品图片，请先采集或导入商品，或直接选本地图片');
       return;
@@ -387,10 +387,6 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
     if (mode === 'styleRef') {
       setStyleRefAsset(asset);
       onNotice('已选用商品库图片作为风格参考图：生图时将锁产品外观、抄此图光影构图');
-      return;
-    }
-    if (mode === 'distill') {
-      void handleDistillStyle(asset, distillTargetPool);
     }
   };
 
@@ -2547,11 +2543,18 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                       调整存入池子
                       <select
                         value={distillPreview.slotKind}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const nextKind = e.target.value as AiPromptSlotKind;
+                          const nextTag =
+                            nextKind === 'detail'
+                              ? '详情模板'
+                              : nextKind === 'carousel'
+                                ? '轮播模板'
+                                : '主图模板';
                           setDistillPreview((p) =>
-                            p ? { ...p, slotKind: e.target.value as AiPromptSlotKind } : p,
-                          )
-                        }
+                            p ? { ...p, slotKind: nextKind, tag: nextTag } : p,
+                          );
+                        }}
                       >
                         <option value="hero">主图模板（首图）</option>
                         <option value="carousel">轮播图模板（主图2~5）</option>
@@ -2572,6 +2575,13 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                     />
                   </label>
                 </div>
+              </div>
+            ) : null}
+
+            {error ? (
+              <div className="ai-error" role="alert">
+                <AlertCircle size={15} />
+                <span>{error}</span>
               </div>
             ) : null}
 
@@ -2616,9 +2626,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
           title={
             libraryStylePickerMode === 'suite'
               ? '选择已采集/保存的爆款商品进行整套蒸馏'
-              : libraryStylePickerMode === 'distill'
-                ? '从商品库选一张详情图/主图蒸馏风格'
-                : '从商品库选一张详情图/主图作为风格参考'
+              : '从商品库选一张详情图/主图作为风格参考'
           }
           onClose={() => setLibraryStylePickerMode(null)}
         >
@@ -2664,9 +2672,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                         title={
                           libraryStylePickerMode === 'suite'
                             ? asset.name
-                            : libraryStylePickerMode === 'distill'
-                              ? '点击蒸馏此图风格为可复用模板'
-                              : '点击设为双图复刻风格参考图'
+                            : '点击设为双图复刻风格参考图'
                         }
                       >
                         <img src={asset.url} alt={asset.name} />

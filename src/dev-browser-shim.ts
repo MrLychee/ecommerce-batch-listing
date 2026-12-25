@@ -563,6 +563,32 @@ export function installDevBrowserShim(): void {
       durationMs: 420,
       message: `热更新预览模式校验通过 · ${input.model} · 0.42 秒`,
     }),
+    aiImageConfigProbeModels: async (input) => ({
+      ok: true,
+      source: 'remote',
+      durationMs: 280,
+      message: '热更新预览模式已探测到 3 个模型',
+      models: [
+        {
+          id: input.model || 'gemini-2.5-flash-image-preview',
+          imageGen: true,
+          referenceEdit: input.protocol !== 'dashscope',
+          vision: input.protocol === 'gemini',
+        },
+        { id: 'gpt-image-1', imageGen: true, referenceEdit: true, vision: false },
+        { id: 'gpt-4o', imageGen: false, referenceEdit: false, vision: true },
+      ],
+    }),
+    probeAgentModels: async () => ({
+      ok: true,
+      source: 'remote',
+      durationMs: 260,
+      message: '热更新预览模式已探测到 2 个模型',
+      models: [
+        { id: 'gpt-4o', imageGen: false, referenceEdit: false, vision: true },
+        { id: 'deepseek-chat', imageGen: false, referenceEdit: false, vision: false },
+      ],
+    }),
     aiImagePickRefImages: async () => {
       const asset: Asset = {
         id: `dev-ref-${Date.now()}`,

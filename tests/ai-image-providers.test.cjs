@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 
 const {
   generateWithProvider,
+  probeProviderModels,
   testProviderConnection,
 } = require('../dist-electron/electron/ai-image-providers');
 
@@ -387,4 +388,112 @@ test('火山即梦与 Gemini 兼容降级：400 参数不兼容自动重试，�
       return true;
     },
   );
+});
+
+test('probeProviderModels：免费拉取 OpenAI / Gemini 模型列表并标注生图/垫图/识图能力，DashScope 走鉴权+推荐兜底', async () => {
+  // 1) OpenAI 兼容中转站：生图模型排最前，过滤 embedding/whisper
+  const openaiRes = await probeProviderModels(
+    {
+      protocol: 'openai',
+      baseUrl: 'https://relay.example.com/v1',
+      apiKey: 'sk-relay-123',
+      purpose: 'image',
+    },
+    {
+      fetch: async (url) => {
+        assert.equal(url, 'https://relay.example.com/v1/models');
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              data: [
+                { id: 'text-embedding-3-large' },
+                { id: 'gpt-4o' },
+                { id: 'gpt-image-1' },
+                { id: 'dall-e-3' },
+              ],
+            };
+          },
+        };
+      },
+    },
+  );
+  assert.equal(openaiRes.source, 'remote');
+  assert.equal(openaiRes.models.some((m) => m.id === 'text-embedding-3-large'), false);
+  assert.equal(openaiRes.models[0].id, 'gpt-image-1');
+  assert.equal(openaiRes.models[0].imageGen, true);
+  assert.equal(openaiRes.models[0].referenceEdit, true);
+  const gpt4o = openaiRes.models.find((m) => m.id === 'gpt-4o');
+  assert.equal(gpt4o.vision, true);
+  assert.equal(gpt4o.imageGen, false);
+
+  // 2) Gemini：剥离 models/ 前缀并识别原生生图+识图能力
+  const geminiRes = await probeProviderModels(
+    {
+      protocol: 'gemini',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      apiKey: 'AIza-test',
+      purpose: 'image',
+    },
+    {
+      fetch: async (url) => {
+        assert.equal(
+          url,
+          'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',
+        );
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              models: [
+                { name: 'models/gemini-2.5-flash', displayName: 'Gemini 2.5 Flash' },
+                { name: 'models/gemini-2.5-flash-image-preview', displayName: 'Nano Banana' },
+              ],
+            };
+          },
+        };
+      },
+    },
+  );
+  assert.equal(geminiRes.source, 'remote');
+  assert.equal(geminiRes.models[0].id, 'gemini-2.5-flash-image-preview');
+  assert.equal(geminiRes.models[0].imageGen, true);
+  assert.equal(geminiRes.models[0].referenceEdit, true);
+  assert.equal(geminiRes.models[0].vision, true);
+
+  // 3) DashScope：先做轻量鉴权探活再返回推荐清单
+  const dashRes = await probeProviderModels(
+    {
+      protocol: 'dashscope',
+      baseUrl: 'https://dashscope.aliyuncs.com/api/v1',
+      apiKey: 'sk-dash-ok',
+    },
+    {
+      fetch: async () => ({ ok: false, status: 404, async text() { return 'not found'; } }),
+    },
+  );
+  assert.equal(dashRes.source, 'fallback');
+  assert.ok(dashRes.models.some((m) => m.id === 'wanx2.1-t2i-plus'));
+
+  // 4) testProviderConnection 在 /models 返回列表中未找到所填模型时给出明确提醒
+  const testRes = await testProviderConnection(
+    {
+      protocol: 'openai',
+      baseUrl: 'https://relay.example.com/v1',
+      model: 'wrong-model-name',
+      apiKey: 'sk-relay-123',
+    },
+    {
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        async json() {
+          return { data: [{ id: 'gpt-image-1' }] };
+        },
+      }),
+    },
+  );
+  assert.match(testRes.message, /未包含「wrong-model-name」/);
 });

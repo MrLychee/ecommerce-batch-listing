@@ -534,6 +534,23 @@ export type DouyinBrandProbeResult =
   | { status: 'unique'; candidate: { label: string; id: string } }
   | { status: 'multiple'; candidates: Array<{ label: string; id: string }> };
 
+export type ProbedModelInfo = {
+  id: string;
+  label?: string;
+  imageGen: boolean;
+  referenceEdit: boolean;
+  vision: boolean;
+  recommended?: boolean;
+};
+
+export type ModelProbeResult = {
+  ok: true;
+  source: 'remote' | 'fallback';
+  models: ProbedModelInfo[];
+  durationMs: number;
+  message: string;
+};
+
 export interface DesktopApi {
   collectionState(): Promise<CollectionState>;
   collectShop(shopId: string): Promise<CollectionState>;
@@ -656,6 +673,7 @@ export interface DesktopApi {
   agentConfig(): Promise<AgentConfig>;
   saveAgentConfig(input: AgentConfigInput): Promise<AgentConfig>;
   testAgentConfig(input: AgentConfigInput): Promise<{ model: string; durationMs: number }>;
+  probeAgentModels(input: AgentConfigInput): Promise<ModelProbeResult>;
   diagnoseTask(input: { id: string; includePage: boolean }): Promise<Workspace>;
   confirmAgentAction(input: {
     id: string;
@@ -673,6 +691,7 @@ export interface DesktopApi {
   aiImageConfigTest(
     input: ImageProviderPresetInput,
   ): Promise<{ ok: true; model: string; durationMs: number; message: string }>;
+  aiImageConfigProbeModels(input: ImageProviderPresetInput): Promise<ModelProbeResult>;
   aiImagePickRefImages(): Promise<Asset[] | null>;
   aiImageImportRefPaths(files: File[]): Promise<Asset[]>;
   aiImagePickLocalResult(): Promise<Asset | null>;

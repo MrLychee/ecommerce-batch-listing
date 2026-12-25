@@ -54,7 +54,7 @@ import { ShopService } from './shop-service';
 import { AgentService } from './agent-service';
 import { AiImageConfigService } from './ai-image-config';
 import { AiImageService } from './ai-image-service';
-import { testProviderConnection } from './ai-image-providers';
+import { probeProviderModels, testProviderConnection } from './ai-image-providers';
 import { ModelClient } from './model-client';
 import { BridgeSetup, ensureBrowserReady, stageBridgeRuntime } from './bridge-setup';
 import { BitBrowserClient } from './bitbrowser-client';
@@ -1606,6 +1606,7 @@ else {
       handler('agent:config', () => agent.config());
       handler('agent:save', (input: AgentConfigInput) => agent.save(input), true);
       handler('agent:test', (input: AgentConfigInput) => agent.test(input));
+      handler('agent:probeModels', (input: AgentConfigInput) => agent.probeModels(input));
       handler('aiImage:configGet', () => aiImageConfig.getSettings());
       handler(
         'aiImage:configSave',
@@ -1629,6 +1630,18 @@ else {
           baseUrl: creds.baseUrl,
           model: creds.model,
           apiKey: creds.apiKey,
+        });
+      });
+      handler('aiImage:configProbeModels', async (input: ImageProviderPresetInput) => {
+        const creds = await aiImageConfig.resolveCredentials(input?.id, {
+          ...input,
+          model: input?.model?.trim() || 'probe-placeholder',
+        });
+        return probeProviderModels({
+          protocol: creds.protocol,
+          baseUrl: creds.baseUrl,
+          apiKey: creds.apiKey,
+          purpose: 'image',
         });
       });
       handler('aiImage:pickRefImages', async () => {

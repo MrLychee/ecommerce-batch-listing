@@ -1481,6 +1481,11 @@ export default function App() {
           setData(next);
           setPage('tasks');
         }}
+        onCreateAndStartDraft={async (input) => {
+          const res = await window.desktop.copilotCreateAndStartTask(input);
+          setData(res.workspace);
+          setPage('tasks');
+        }}
         onNotice={setNotice}
       />
       {diagnosticCtx ? (

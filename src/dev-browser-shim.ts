@@ -637,6 +637,10 @@ export function installDevBrowserShim(): void {
       ],
       actions: [{ kind: 'open_agent_settings', label: '配置 Agent 模型' }],
     }),
+    copilotCreateAndStartTask: async () => ({
+      workspace: workspaceState,
+      taskIds: [`dev-task-${Date.now()}`],
+    }),
     aiImagePickRefImages: async () => {
       const asset: Asset = {
         id: `dev-ref-${Date.now()}`,

@@ -89,6 +89,7 @@ import type {
   AiImageGenerateSlotRequest,
   AiImagePlanRequest,
   Asset,
+  CopilotAttachedAsset,
   CopilotChatMessage,
   DiagnosticBundle,
   ImageProviderPresetInput,
@@ -1777,8 +1778,32 @@ else {
         (input: { shopId: string; category: string; sampleTitle?: string; useAgent?: boolean }) =>
           probeAndAdaptCategory(input),
       );
-      handler('copilot:chat', (input: { messages: CopilotChatMessage[] }) =>
-        copilotService.chat(input),
+      handler(
+        'copilot:chat',
+        (input: { messages: CopilotChatMessage[]; attachedAssets?: CopilotAttachedAsset[] }) =>
+          copilotService.chat(input),
+      );
+      handler(
+        'copilot:createAndStartTask',
+        async (input: { productId: string; shopId: string }) => {
+          const shopId = String(input?.shopId || '').trim();
+          const productId = String(input?.productId || '').trim();
+          const targetShop = store.all<Shop>('shops').find((s) => s.id === shopId);
+          if (!targetShop) throw new Error('找不到目标店铺，请检查店铺管理');
+          await requireBrowser(targetShop.platform, targetShop);
+          guardAgent();
+          if (runner.isShopBusy(targetShop.id, targetShop)) {
+            throw new Error(
+              targetShop.browserProfile?.provider === 'bitbrowser'
+                ? `店铺「${targetShop.name}」正在执行，请等待该店铺当前批次结束`
+                : '已连接浏览器正在执行，请等待当前任务结束',
+            );
+          }
+          const taskIds = prepareTasks(store, { shopId: targetShop.id, productIds: [productId] });
+          runner.start(taskIds);
+          return { workspace: workspace(), taskIds };
+        },
+        true,
       );
       handler('category:exportTemplate', async (profileId: string) => {
         const profile = categoryAdaptation.list().find((p) => p.id === String(profileId || ''));

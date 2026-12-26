@@ -164,3 +164,132 @@ test('CopilotService 多轮工具调用：查工作台 -> 探测适配类目 -> 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('CopilotService create_product_from_brief：按素材+附带图片自动适配店铺类目建品入库并弹出存草稿确认卡', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'copilot-brief-'));
+  const store = await Store.open(dir);
+  try {
+    const adaptStore = new CategoryAdaptationStore(store);
+    store.saveShop(
+      {
+        id: 'shop-pdd-2',
+        name: '男装二号店',
+        platform: 'pdd',
+        account: 'demo2',
+        accountKind: 'sub',
+        status: 'connected',
+        updatedAt: new Date().toISOString(),
+      },
+      '',
+    );
+    store.saveAssets([
+      {
+        id: 'asset-main-1',
+        name: 'down-main.jpg',
+        url: 'media://asset-main-1',
+        bytes: 120000,
+        width: 800,
+        height: 800,
+        format: 'jpeg',
+      },
+      {
+        id: 'asset-detail-1',
+        name: 'down-detail.jpg',
+        url: 'media://asset-detail-1',
+        bytes: 180000,
+        width: 900,
+        height: 1200,
+        format: 'jpeg',
+      },
+    ]);
+    adaptStore.upsert({
+      platform: 'pdd',
+      shopId: 'shop-pdd-2',
+      shopName: '男装二号店',
+      categoryPath: '男装 > 羽绒服',
+      catId: 9988,
+      freightTemplates: ['羽绒服包邮模板'],
+      shippingDefault: '48小时内发货',
+      properties: [
+        { name: '填充物', required: true, controlType: 'single', options: ['白鸭绒', '白鹅绒'] },
+        { name: '含绒量', required: true, controlType: 'text', options: [] },
+      ],
+      defaultValues: { 填充物: '白鸭绒' },
+      source: 'agent',
+    });
+
+    let round = 0;
+    const svc = new CopilotService({
+      store,
+      adaptationStore: adaptStore,
+      getModelClient: async () => ({
+        modelName: 'mock-copilot',
+        async complete() {
+          round += 1;
+          if (round === 1) {
+            return {
+              message: {
+                role: 'assistant',
+                content: '',
+                tool_calls: [
+                  {
+                    id: 'b1',
+                    type: 'function',
+                    function: {
+                      name: 'create_product_from_brief',
+                      arguments: JSON.stringify({
+                        shopId: 'shop-pdd-2',
+                        title: '黑色连帽羽绒服 白鸭绒 85% 360g',
+                        category: '男装 > 羽绒服',
+                        skus: [
+                          { spec: '黑色 / L', groupPrice: '299', stock: '50' },
+                          { spec: '黑色 / XL', groupPrice: '299', stock: '50' },
+                        ],
+                        attributes: { 含绒量: '85%' },
+                      }),
+                    },
+                  },
+                ],
+              },
+            };
+          }
+          return {
+            message: {
+              role: 'assistant',
+              content: '已按「男装二号店」羽绒服类目建好商品资料，点击下方按钮确认推送存草稿！',
+            },
+          };
+        },
+      }),
+      probeAndAdaptCategory: async () => {
+        throw new Error('cache hit should avoid probe');
+      },
+    });
+
+    const res = await svc.chat({
+      messages: [{ role: 'user', content: '帮我把这件羽绒服按男装二号店存草稿' }],
+      attachedAssets: [
+        { id: 'asset-main-1', name: 'down-main.jpg', role: 'main' },
+        { id: 'asset-detail-1', name: 'down-detail.jpg', role: 'detail' },
+      ],
+    });
+
+    const draftCard = res.actions.find((a) => a.kind === 'create_and_start_draft');
+    assert.ok(draftCard);
+    assert.equal(draftCard.shopId, 'shop-pdd-2');
+    assert.ok(res.actions.some((a) => a.kind === 'export_category_excel'));
+
+    const created = store.all('products').find((p) => p.id === draftCard.productId);
+    assert.ok(created);
+    assert.equal(created.category, '男装 > 羽绒服');
+    assert.equal(created.freight, '羽绒服包邮模板');
+    assert.equal(created.main.length, 1);
+    assert.equal(created.detail.length, 1);
+    assert.equal(created.skus.length, 2);
+    assert.equal(created.attributes.find((a) => a.name === '填充物')?.value, '白鸭绒');
+    assert.equal(created.attributes.find((a) => a.name === '含绒量')?.value, '85%');
+  } finally {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

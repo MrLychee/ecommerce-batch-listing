@@ -1,9 +1,18 @@
 import type { Store } from './store';
 import type { CategoryAdaptationStore } from './category-adaptation';
 import type { ModelMessage, ModelReply } from './model-client';
+import { sanitizeProducts } from './product-service';
+import {
+  DOUYIN_TEMPLATE_FORMAT,
+  newProduct,
+  problems,
+  TAOBAO_TEMPLATE_FORMAT,
+} from '../src/domain';
 import type {
+  Asset,
   CategoryAdaptationProfile,
   CopilotActionCard,
+  CopilotAttachedAsset,
   CopilotChatMessage,
   CopilotChatResponse,
   CopilotToolLog,
@@ -44,7 +53,9 @@ const TOOL_LABELS: Record<string, string> = {
   inspect_failed_task: '排查失败任务详情',
   list_category_profiles: '查看类目适配档案',
   probe_and_adapt_category: '探测并适配类目',
+  create_product_from_brief: '按店铺类目建品入库',
   patch_product_attributes: '补齐本地商品属性',
+  propose_create_draft_task: '生成新建存草稿确认卡',
   propose_retry_task: '生成重跑存草稿确认卡',
   prepare_diagnostic_report: '准备脱敏诊断包',
 };
@@ -93,6 +104,77 @@ const COPILOT_TOOLS = [
           sampleTitle: { type: 'string', description: '可选，示例商品标题，用于辅助推断属性默认值' },
         },
         required: ['shopId', 'category'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'create_product_from_brief',
+      description:
+        '根据用户提供的零散素材（标题/类目/价格规格/属性/已附带图片），自动按指定店铺的类目适配档案（必要时自动探测）补齐必填属性与运费模板，生成标准商品写入本地资料库，并自动生成「一键推送至店铺存草稿」确认卡。',
+      parameters: {
+        type: 'object',
+        properties: {
+          shopId: { type: 'string', description: '目标店铺 ID（可先用 get_workspace_summary 获取）' },
+          title: { type: 'string', description: '商品标题' },
+          category: { type: 'string', description: '目标类目名称或完整路径，如「男装 > 羽绒服」' },
+          code: { type: 'string', description: '可选，自定义商品编码；留空自动生成' },
+          brand: { type: 'string', description: '可选，品牌名称，默认「无品牌」' },
+          freight: { type: 'string', description: '可选，运费模板名；留空自动取店铺首个可用模板' },
+          shipping: { type: 'string', description: '可选，发货承诺，默认「48小时内发货」' },
+          skus: {
+            type: 'array',
+            description: 'SKU 规格价格库存列表，至少 1 条',
+            items: {
+              type: 'object',
+              properties: {
+                spec: { type: 'string', description: '规格名，如「黑色 / L」或「默认规格」' },
+                groupPrice: { type: 'string', description: '拼单价/售价（元），如「199」' },
+                singlePrice: { type: 'string', description: '可选，单买价/划线价（元）' },
+                stock: { type: 'string', description: '可选，库存数，默认「100」' },
+              },
+              required: ['spec', 'groupPrice'],
+            },
+          },
+          attributes: {
+            type: 'object',
+            description: '可选，已知的类目属性键值对，如 { "含绒量": "85%", "充绒量": "360g" }',
+            additionalProperties: { type: 'string' },
+          },
+          mainAssetIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '可选，主图资产 ID 列表（用户附带图片时会自动传入）',
+          },
+          detailAssetIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '可选，详情图资产 ID 列表',
+          },
+          autoAdaptCategory: {
+            type: 'boolean',
+            description: '是否自动按目标店铺探测/复用类目适配规则补齐必填项，默认 true',
+          },
+        },
+        required: ['shopId', 'title', 'category'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'propose_create_draft_task',
+      description: '为资料库中已有商品生成「推送至指定店铺保存草稿」确认卡，供用户点击确认后启动存草稿。',
+      parameters: {
+        type: 'object',
+        properties: {
+          productCode: { type: 'string', description: '商品编码或商品 ID' },
+          shopId: { type: 'string', description: '目标店铺 ID' },
+        },
+        required: ['productCode', 'shopId'],
         additionalProperties: false,
       },
     },
@@ -163,17 +245,21 @@ const SYSTEM_PROMPT = `你是「电商批量上架助手」的内置 AI 运营�
 export class CopilotService {
   constructor(private deps: CopilotServiceDeps) {}
 
-  async chat(input: { messages: CopilotChatMessage[] }): Promise<CopilotChatResponse> {
+  async chat(input: {
+    messages: CopilotChatMessage[];
+    attachedAssets?: CopilotAttachedAsset[];
+  }): Promise<CopilotChatResponse> {
     const client = await this.deps.getModelClient();
     if (!client) {
       return {
         reply:
-          '当前还没有配置「Agent 模型」，配置后我就能帮你自动排查失败任务、探测新类目并导出专属 Excel。点击下方按钮去填写接口地址和 API Key（支持免费探测可用模型）。',
+          '当前还没有配置「Agent 模型」，配置后我就能帮你自动排查失败任务、探测新类目、按素材建品存草稿并导出专属 Excel。点击下方按钮去填写接口地址和 API Key（支持免费探测可用模型）。',
         toolLogs: [],
         actions: [{ kind: 'open_agent_settings', label: '前往配置 Agent 模型' }],
       };
     }
 
+    const attachedAssets = Array.isArray(input.attachedAssets) ? input.attachedAssets : [];
     const userHistory = (input.messages || [])
       .filter((m) => (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim())
       .slice(-12)
@@ -181,6 +267,21 @@ export class CopilotService {
 
     if (!userHistory.length) {
       throw new Error('请输入你想让 AI 助手处理的问题');
+    }
+
+    if (attachedAssets.length > 0) {
+      const last = userHistory[userHistory.length - 1];
+      if (last && last.role === 'user') {
+        const mainIds = attachedAssets.filter((a) => a.role === 'main').map((a) => `${a.name}(id=${a.id})`);
+        const detailIds = attachedAssets.filter((a) => a.role === 'detail').map((a) => `${a.name}(id=${a.id})`);
+        const note = [
+          mainIds.length ? `已附带主图：${mainIds.join('、')}` : '',
+          detailIds.length ? `已附带详情图：${detailIds.join('、')}` : '',
+        ]
+          .filter(Boolean)
+          .join('；');
+        last.content = `${last.content}\n\n[系统提示：${note}]`;
+      }
     }
 
     const conversation: ModelMessage[] = [
@@ -229,7 +330,7 @@ export class CopilotService {
           args = {};
         }
         try {
-          const out = await this.executeTool(name, args, pushAction);
+          const out = await this.executeTool(name, args, pushAction, attachedAssets);
           toolLogs.push({ name, label, ok: true, summary: out.summary });
           conversation.push({
             role: 'tool',
@@ -260,6 +361,7 @@ export class CopilotService {
     name: string,
     args: Record<string, unknown>,
     pushAction: (card: CopilotActionCard) => void,
+    attachedAssets: CopilotAttachedAsset[] = [],
   ): Promise<{ summary: string; data: unknown }> {
     const shops = this.deps.store.all<Shop>('shops');
     const products = this.deps.store.all<Product>('products');
@@ -314,13 +416,23 @@ export class CopilotService {
       const needsNewRelease =
         task.error?.code === 'unsupported_category_spec' ||
         task.error?.code === 'platform_changed';
+      const isPageFallback =
+        (shop?.platform || 'pdd') === 'pdd' && task.executionMode !== 'pdd_api';
+      const stepTimings = (task.timings || []).slice(-12).map((s) => ({
+        step: s.step || s.name,
+        ms: s.durationMs,
+        status: s.status,
+      }));
       return {
-        summary: `已读取任务 ${task.productSnapshot?.code || task.id}（${task.error?.code || task.status}）`,
+        summary: `已读取任务 ${task.productSnapshot?.code || task.id}（${task.error?.code || task.status} · ${isPageFallback ? '页面模拟模式' : task.executionMode || '默认模式'}）`,
         data: {
           found: true,
           taskId: task.id,
           status: task.status,
           platform: shop?.platform || 'pdd',
+          executionMode: task.executionMode || 'page_dom',
+          isPageFallback,
+          hasGoodsId: Boolean(task.goodsId),
           shopId: task.shopId,
           shopName: task.shopSnapshot?.name || shop?.name || '',
           productCode: task.productSnapshot?.code || '',
@@ -331,7 +443,8 @@ export class CopilotService {
           errorCode: task.error?.code || '',
           errorMessage: task.error?.message || '',
           needsNewRelease,
-          recentLogs: (task.logs || []).slice(-6).map((l) => l.message),
+          stepTimings,
+          recentLogs: (task.logs || []).slice(-8).map((l) => l.message),
         },
       };
     }
@@ -389,6 +502,184 @@ export class CopilotService {
           mappedDefaults: res.profile.defaultValues,
           unresolved: res.unresolved,
         },
+      };
+    }
+
+    if (name === 'create_product_from_brief') {
+      const shopId = String(args.shopId || '').trim();
+      const shop = shops.find((s) => s.id === shopId);
+      if (!shop) throw new Error(`找不到目标店铺（shopId=${shopId}），请先查看可用店铺列表`);
+      const platform = (shop.platform || 'pdd') as PlatformId;
+      const title = String(args.title || '').trim();
+      const rawCategory = String(args.category || '').trim();
+      if (!title) throw new Error('商品标题不能为空');
+      if (!rawCategory) throw new Error('请提供商品目标类目');
+
+      let profile = this.deps.adaptationStore.find(platform, shop.id, rawCategory);
+      let adaptNote = profile ? '已命中本地类目适配缓存' : '';
+      if (!profile && args.autoAdaptCategory !== false && (platform === 'pdd' || platform === 'douyin')) {
+        try {
+          const adapted = await this.deps.probeAndAdaptCategory({
+            shopId: shop.id,
+            category: rawCategory,
+            sampleTitle: title,
+            useAgent: true,
+          });
+          profile = adapted.profile;
+          adaptNote = `已自动探测并适配类目（补齐 ${adapted.mappedCount} 项）`;
+        } catch (err) {
+          adaptNote = `类目在线探测未完成（${err instanceof Error ? err.message : String(err)}），先按提供资料建品`;
+        }
+      }
+
+      const draft = newProduct();
+      draft.source = 'AI助手建品';
+      draft.expectedShop = shop.name;
+      draft.shopId = shop.id;
+      draft.templateFormat =
+        platform === 'taobao'
+          ? TAOBAO_TEMPLATE_FORMAT
+          : platform === 'douyin'
+            ? DOUYIN_TEMPLATE_FORMAT
+            : '运营模板 v3';
+      const fallbackCode = `AI-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      draft.code = String(args.code || '').trim() || fallbackCode;
+      const existingCodes = new Set(products.map((p) => p.code));
+      if (existingCodes.has(draft.code)) {
+        draft.code = `${draft.code}-${Date.now().toString(36).slice(-3).toUpperCase()}`;
+      }
+      draft.title = title;
+      draft.category = profile?.categoryPath || rawCategory;
+      draft.brand = String(args.brand || '').trim() || profile?.defaultValues?.['品牌'] || '无品牌';
+      draft.freight = String(args.freight || '').trim() || profile?.freightTemplates?.[0] || '';
+      draft.shipping = String(args.shipping || '').trim() || profile?.shippingDefault || '48小时内发货';
+
+      const rawSkus = Array.isArray(args.skus) ? args.skus : [];
+      draft.skus = rawSkus.length
+        ? rawSkus.map((s: any) => {
+            const group = String(s?.groupPrice ?? s?.group ?? '99').trim();
+            const single = String(s?.singlePrice ?? s?.single ?? group).trim() || group;
+            return {
+              spec: String(s?.spec || '默认规格').trim() || '默认规格',
+              group,
+              single,
+              stock: String(s?.stock ?? '100').trim() || '100',
+            };
+          })
+        : [{ spec: '默认规格', group: '99', single: '119', stock: '100' }];
+
+      if (platform === 'pdd' && !draft.reference) {
+        const firstPrice = Number(draft.skus[0]?.single || draft.skus[0]?.group);
+        if (Number.isFinite(firstPrice) && firstPrice > 0) {
+          draft.reference = String(Math.max(Math.ceil(firstPrice * 1.5), Math.ceil(firstPrice) + 1));
+        }
+      }
+
+      // 合并类目适配默认值 + 用户显式提供的属性（用户值优先）
+      const mergedAttrs = new Map<string, { value: string; required: boolean }>();
+      for (const spec of profile?.properties || []) {
+        const defVal = profile?.defaultValues?.[spec.name];
+        if (defVal) mergedAttrs.set(spec.name, { value: defVal, required: spec.required });
+      }
+      const userAttrs =
+        args.attributes && typeof args.attributes === 'object'
+          ? (args.attributes as Record<string, unknown>)
+          : {};
+      for (const [k, v] of Object.entries(userAttrs)) {
+        const ck = String(k || '').trim();
+        const cv = String(v || '').trim();
+        if (ck && cv) {
+          const prev = mergedAttrs.get(ck);
+          mergedAttrs.set(ck, { value: cv, required: prev?.required ?? true });
+        }
+      }
+      draft.attributes = [...mergedAttrs.entries()].map(([name, info]) => ({
+        name,
+        value: info.value,
+        required: info.required,
+      }));
+
+      // 绑定图片资产（显式传入的 assetIds 优先，其次自动采用本次附带的主图/详情图）
+      const allAssets = new Map(this.deps.store.all<Asset>('assets').map((a) => [a.id, a]));
+      const mainIds =
+        Array.isArray(args.mainAssetIds) && args.mainAssetIds.length
+          ? args.mainAssetIds.map((id) => String(id))
+          : attachedAssets.filter((a) => a.role === 'main').map((a) => a.id);
+      const detailIds =
+        Array.isArray(args.detailAssetIds) && args.detailAssetIds.length
+          ? args.detailAssetIds.map((id) => String(id))
+          : attachedAssets.filter((a) => a.role === 'detail').map((a) => a.id);
+
+      const usedAssets: Asset[] = [];
+      const attachGroup = (ids: string[], targetList: string[], prefix: string) => {
+        ids.forEach((id, idx) => {
+          const asset = allAssets.get(id);
+          if (!asset) return;
+          const key = `${prefix}_${idx + 1}_${asset.name || `${id}.jpg`}`;
+          draft.images[key] = asset;
+          targetList.push(key);
+          usedAssets.push(asset);
+        });
+      };
+      attachGroup(mainIds.slice(0, 10), draft.main, 'main');
+      attachGroup(detailIds.slice(0, 20), draft.detail, 'detail');
+
+      const [sanitized] = sanitizeProducts(this.deps.store, [draft], usedAssets);
+      this.deps.store.saveProducts([sanitized], usedAssets);
+      const remainingIssues = problems(sanitized, platform);
+
+      if (profile) {
+        pushAction({
+          kind: 'export_category_excel',
+          label: `导出「${profile.categoryPath.split('>').at(-1)?.trim() || profile.categoryPath}」专属 Excel`,
+          profileId: profile.id,
+          categoryPath: profile.categoryPath,
+        });
+      }
+      pushAction({
+        kind: 'create_and_start_draft',
+        label: `确认推送「${sanitized.code}」到「${shop.name}」存草稿`,
+        productId: sanitized.id,
+        productCode: sanitized.code,
+        shopId: shop.id,
+        shopName: shop.name,
+      });
+
+      return {
+        summary: `已建品「${sanitized.code}」（主图 ${sanitized.main.length} / 详情 ${sanitized.detail.length} / 属性 ${(sanitized.attributes || []).length}）`,
+        data: {
+          ok: true,
+          productId: sanitized.id,
+          productCode: sanitized.code,
+          category: sanitized.category,
+          freight: sanitized.freight,
+          attributeCount: (sanitized.attributes || []).length,
+          mainImageCount: sanitized.main.length,
+          detailImageCount: sanitized.detail.length,
+          adaptNote,
+          remainingIssues,
+        },
+      };
+    }
+
+    if (name === 'propose_create_draft_task') {
+      const codeOrId = String(args.productCode || '').trim();
+      const shopId = String(args.shopId || '').trim();
+      const prod = products.find((p) => p.code === codeOrId || p.id === codeOrId);
+      if (!prod) throw new Error(`资料库中找不到商品「${codeOrId}」`);
+      const shop = shops.find((s) => s.id === shopId);
+      if (!shop) throw new Error(`找不到目标店铺（shopId=${shopId}）`);
+      pushAction({
+        kind: 'create_and_start_draft',
+        label: `确认推送「${prod.code}」到「${shop.name}」存草稿`,
+        productId: prod.id,
+        productCode: prod.code,
+        shopId: shop.id,
+        shopName: shop.name,
+      });
+      return {
+        summary: `已生成存草稿确认卡：${prod.code} → ${shop.name}`,
+        data: { proposed: true, productId: prod.id, shopId: shop.id },
       };
     }
 

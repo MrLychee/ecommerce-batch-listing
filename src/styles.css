@@ -8708,13 +8708,84 @@ button.collection-thumbnail:hover {
   gap: 6px;
 }
 
+.copilot-composer-wrap {
+  border-top: 1px solid var(--rule);
+  background: #fafbfc;
+  padding: 8px 14px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.copilot-attach-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.copilot-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--rule);
+  background: #ffffff;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.copilot-attach-btn:hover {
+  border-color: var(--accent, #2563eb);
+  color: #1d4ed8;
+}
+
+.copilot-attach-count {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.copilot-attach-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.copilot-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 3px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.copilot-attach-chip img {
+  width: 22px;
+  height: 22px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.copilot-attach-chip button {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--ink-3);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
 .copilot-composer {
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  padding: 12px 14px;
-  border-top: 1px solid var(--rule);
-  background: #fafbfc;
 }
 
 .copilot-composer textarea {

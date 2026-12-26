@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
+  ImagePlus,
   LoaderCircle,
   Play,
   Send,
@@ -13,7 +14,9 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  Asset,
   CopilotActionCard,
+  CopilotAttachedAsset,
   CopilotChatMessage,
   CopilotToolLog,
   PlatformId,
@@ -29,9 +32,9 @@ type UiMessage = {
 };
 
 const QUICK_PROMPTS = [
-  '查看最近失败任务并排查原因',
+  '帮我按店铺类目整理素材并一键存草稿（先看看我有哪些店铺）',
+  '查看最近失败任务并排查原因（含是否掉进页面模式和各步耗时）',
   '查看已适配的类目档案，准备导出专属 Excel',
-  '我想适配一个拼多多新类目并导出标准表格，先看看我有哪些店铺',
   '刚才的报错修不了，帮我准备脱敏诊断包',
 ];
 
@@ -41,6 +44,7 @@ export function AiCopilotDrawer({
   onOpenAgentSettings,
   onOpenDiagnostic,
   onRetryTask,
+  onCreateAndStartDraft,
   onNotice,
 }: {
   open: boolean;
@@ -48,10 +52,12 @@ export function AiCopilotDrawer({
   onOpenAgentSettings: () => void;
   onOpenDiagnostic: (ctx: { taskId?: string; platform?: PlatformId; categoryPath?: string }) => void;
   onRetryTask: (taskId: string) => Promise<void>;
+  onCreateAndStartDraft: (input: { productId: string; shopId: string }) => Promise<void>;
   onNotice: (text: string) => void;
 }) {
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [draft, setDraft] = useState('');
+  const [attached, setAttached] = useState<(Asset & { role: 'main' | 'detail' })[]>([]);
   const [busy, setBusy] = useState(false);
   const [runningActionKey, setRunningActionKey] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -70,20 +76,56 @@ export function AiCopilotDrawer({
 
   if (!open) return null;
 
+  const handlePickImages = async (role: 'main' | 'detail') => {
+    if (busy) return;
+    try {
+      const picked = await window.desktop.aiImagePickRefImages();
+      if (!picked?.length) return;
+      setAttached((prev) => {
+        const next = [...prev];
+        for (const a of picked) {
+          if (!next.some((x) => x.id === a.id && x.role === role)) {
+            next.push({ ...a, role });
+          }
+        }
+        return next.slice(0, 15);
+      });
+    } catch (e) {
+      onNotice(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const sendText = async (text: string) => {
     const clean = text.trim();
     if (!clean || busy) return;
-    const userMsg: UiMessage = { id: `u_${Date.now()}`, role: 'user', content: clean };
+    const currentAttached = [...attached];
+    const attachTag = currentAttached.length
+      ? `\n（已附带：主图 ${currentAttached.filter((a) => a.role === 'main').length} 张 / 详情图 ${currentAttached.filter((a) => a.role === 'detail').length} 张）`
+      : '';
+    const userMsg: UiMessage = {
+      id: `u_${Date.now()}`,
+      role: 'user',
+      content: `${clean}${attachTag}`,
+    };
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
     setDraft('');
+    setAttached([]);
     setBusy(true);
 
     try {
       const apiMessages: CopilotChatMessage[] = nextHistory
         .filter((m) => !m.error)
         .map((m) => ({ role: m.role, content: m.content }));
-      const res = await window.desktop.copilotChat({ messages: apiMessages });
+      const attachedAssets: CopilotAttachedAsset[] = currentAttached.map((a) => ({
+        id: a.id,
+        name: a.name,
+        role: a.role,
+      }));
+      const res = await window.desktop.copilotChat({
+        messages: apiMessages,
+        ...(attachedAssets.length ? { attachedAssets } : {}),
+      });
       setMessages((prev) => [
         ...prev,
         {
@@ -129,6 +171,9 @@ export function AiCopilotDrawer({
       } else if (card.kind === 'retry_task') {
         await onRetryTask(card.taskId);
         onNotice(`已重新启动任务「${card.productCode}」存草稿`);
+      } else if (card.kind === 'create_and_start_draft') {
+        await onCreateAndStartDraft({ productId: card.productId, shopId: card.shopId });
+        onNotice(`已开始将「${card.productCode}」推送至「${card.shopName}」保存草稿`);
       }
     } catch (e) {
       onNotice(e instanceof Error ? e.message : String(e));
@@ -239,7 +284,7 @@ export function AiCopilotDrawer({
                         <button
                           key={key}
                           type="button"
-                          className={`button ${card.kind === 'retry_task' || card.kind === 'export_category_excel' ? 'primary' : ''}`}
+                          className={`button ${card.kind === 'retry_task' || card.kind === 'create_and_start_draft' || card.kind === 'export_category_excel' ? 'primary' : ''}`}
                           disabled={!!runningActionKey}
                           onClick={() => void runAction(card, key)}
                         >
@@ -247,7 +292,7 @@ export function AiCopilotDrawer({
                             <LoaderCircle size={13} className="spin" />
                           ) : card.kind === 'export_category_excel' ? (
                             <Download size={13} strokeWidth={1.75} />
-                          ) : card.kind === 'retry_task' ? (
+                          ) : card.kind === 'retry_task' || card.kind === 'create_and_start_draft' ? (
                             <Play size={13} strokeWidth={1.75} />
                           ) : card.kind === 'open_agent_settings' ? (
                             <Settings2 size={13} strokeWidth={1.75} />
@@ -275,35 +320,81 @@ export function AiCopilotDrawer({
         </div>
 
         <form
-          className="copilot-composer"
+          className="copilot-composer-wrap"
           onSubmit={(e) => {
             e.preventDefault();
             void sendText(draft);
           }}
         >
-          <textarea
-            ref={inputRef}
-            rows={2}
-            placeholder="输入需求，例如：帮我适配男装 T 恤类目并出表（Enter 发送，Shift+Enter 换行）"
-            value={draft}
-            disabled={busy}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void sendText(draft);
-              }
-            }}
-          />
-          <button
-            type="submit"
-            className="button primary copilot-send-btn"
-            disabled={busy || !draft.trim()}
-            aria-label="发送"
-          >
-            <Send size={14} strokeWidth={1.75} />
-            发送
-          </button>
+          <div className="copilot-attach-bar">
+            <button
+              type="button"
+              className="copilot-attach-btn"
+              disabled={busy}
+              onClick={() => void handlePickImages('main')}
+              title="选择本地主图附带给 AI 助手建品"
+            >
+              <ImagePlus size={13} strokeWidth={1.75} />
+              附带主图
+            </button>
+            <button
+              type="button"
+              className="copilot-attach-btn"
+              disabled={busy}
+              onClick={() => void handlePickImages('detail')}
+              title="选择本地详情图附带给 AI 助手建品"
+            >
+              <ImagePlus size={13} strokeWidth={1.75} />
+              附带详情图
+            </button>
+            {attached.length > 0 ? (
+              <span className="copilot-attach-count">已选 {attached.length} 张</span>
+            ) : null}
+          </div>
+
+          {attached.length > 0 ? (
+            <div className="copilot-attach-list">
+              {attached.map((a, idx) => (
+                <span key={`${a.id}_${a.role}_${idx}`} className="copilot-attach-chip">
+                  <img src={a.url} alt={a.name} />
+                  <span>{a.role === 'main' ? '主' : '详'}</span>
+                  <button
+                    type="button"
+                    aria-label="移除图片"
+                    onClick={() => setAttached((prev) => prev.filter((_, i) => i !== idx))}
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="copilot-composer">
+            <textarea
+              ref={inputRef}
+              rows={2}
+              placeholder="粘贴产品素材/价格规格，或直接说：帮我按男装1号店羽绒服类目建品存草稿（Enter 发送）"
+              value={draft}
+              disabled={busy}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void sendText(draft);
+                }
+              }}
+            />
+            <button
+              type="submit"
+              className="button primary copilot-send-btn"
+              disabled={busy || !draft.trim()}
+              aria-label="发送"
+            >
+              <Send size={14} strokeWidth={1.75} />
+              发送
+            </button>
+          </div>
         </form>
       </aside>
     </div>

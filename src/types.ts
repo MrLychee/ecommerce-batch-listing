@@ -615,6 +615,12 @@ export type CopilotToolLog = {
   summary: string;
 };
 
+export type CopilotAttachedAsset = {
+  id: string;
+  name: string;
+  role: 'main' | 'detail';
+};
+
 export type CopilotActionCard =
   | {
       kind: 'export_category_excel';
@@ -634,6 +640,14 @@ export type CopilotActionCard =
       label: string;
       taskId: string;
       productCode: string;
+      shopName: string;
+    }
+  | {
+      kind: 'create_and_start_draft';
+      label: string;
+      productId: string;
+      productCode: string;
+      shopId: string;
       shopName: string;
     }
   | {
@@ -818,7 +832,14 @@ export interface DesktopApi {
     bundle: DiagnosticBundle;
     endpointUrl?: string;
   }): Promise<DiagnosticUploadResult>;
-  copilotChat(input: { messages: CopilotChatMessage[] }): Promise<CopilotChatResponse>;
+  copilotChat(input: {
+    messages: CopilotChatMessage[];
+    attachedAssets?: CopilotAttachedAsset[];
+  }): Promise<CopilotChatResponse>;
+  copilotCreateAndStartTask(input: {
+    productId: string;
+    shopId: string;
+  }): Promise<{ workspace: Workspace; taskIds: string[] }>;
   aiImagePickRefImages(): Promise<Asset[] | null>;
   aiImageImportRefPaths(files: File[]): Promise<Asset[]>;
   aiImagePickLocalResult(): Promise<Asset | null>;

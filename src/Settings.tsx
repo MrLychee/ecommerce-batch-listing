@@ -640,7 +640,8 @@ export function Settings({
                     </span>
                   </div>
                   <p className="quiet-note">
-                    自动读取拼多多 / 抖店店铺真实类目必填项与合法选项，Agent 补齐后一键导出该店专属可导入 Excel 素材
+                    自动读取拼多多 / 抖店店铺真实类目必填项与合法选项，Agent
+                    补齐后一键导出该店专属可导入 Excel 素材
                   </p>
                 </div>
                 <div className="settings-actions">
@@ -730,7 +731,8 @@ export function Settings({
                               <strong>{prof.categoryPath}</strong>
                               <span>
                                 {prof.shopName || prof.platform} · 必填 {reqCount} 项 / 共{' '}
-                                {prof.properties.length} 项 · 运费模板 {prof.freightTemplates.length} 个
+                                {prof.properties.length} 项 · 运费模板{' '}
+                                {prof.freightTemplates.length} 个
                               </span>
                             </div>
                             <div className="button-group">
@@ -776,15 +778,12 @@ export function Settings({
                     <span className="settings-badge neutral">不静默上传</span>
                   </div>
                   <p className="quiet-note">
-                    遇到无法自动适配的新类目或平台新规则时，可明文预览并一键上报或导出脱敏 JSON 供统一发新版修复
+                    遇到无法自动适配的新类目或平台新规则时，可明文预览并一键上报或导出脱敏 JSON
+                    供统一发新版修复
                   </p>
                 </div>
                 <div className="settings-actions">
-                  <button
-                    className="button"
-                    type="button"
-                    onClick={() => onOpenDiagnostic()}
-                  >
+                  <button className="button" type="button" onClick={() => onOpenDiagnostic()}>
                     上报 / 导出诊断包
                   </button>
                 </div>

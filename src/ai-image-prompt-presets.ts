@@ -20,7 +20,10 @@ export const AI_PROMPT_SLOT_KIND_LABELS: Record<AiPromptSlotKind, string> = {
   detail: '详情图模板（竖屏）',
 };
 
-export const AI_PROMPT_PRESET_CATEGORY_LABELS: Record<AiPromptPresetCategory | 'all' | 'custom', string> = {
+export const AI_PROMPT_PRESET_CATEGORY_LABELS: Record<
+  AiPromptPresetCategory | 'all' | 'custom',
+  string
+> = {
   all: '全部精选',
   custom: '我的收藏',
   hero: '首图棚拍',
@@ -167,7 +170,9 @@ export function renderAiImagePromptPreset(
     .trim();
 }
 
-export function loadCustomAiPromptPresets(storage?: Pick<Storage, 'getItem'>): AiImagePromptPreset[] {
+export function loadCustomAiPromptPresets(
+  storage?: Pick<Storage, 'getItem'>,
+): AiImagePromptPreset[] {
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
   if (!store) return [];
   try {
@@ -196,7 +201,9 @@ export function loadCustomAiPromptPresets(storage?: Pick<Storage, 'getItem'>): A
         tag: (item.tag || '自定义').slice(0, 16),
         desc: (item.desc || '用户自定义收藏的电商提示词模板').slice(0, 80),
         prompt: item.prompt.trim(),
-        ...(typeof item.previewUrl === 'string' && item.previewUrl ? { previewUrl: item.previewUrl } : {}),
+        ...(typeof item.previewUrl === 'string' && item.previewUrl
+          ? { previewUrl: item.previewUrl }
+          : {}),
         builtin: false,
       }));
   } catch {
@@ -230,8 +237,12 @@ export function saveCustomAiPromptPreset(
     name,
     category: slotKind === 'detail' ? 'selling' : 'hero',
     slotKind,
-    tag: String(input.tag || AI_PROMPT_SLOT_KIND_LABELS[slotKind].slice(0, 4)).trim().slice(0, 16),
-    desc: String(input.desc || '自定义收藏模板').trim().slice(0, 80),
+    tag: String(input.tag || AI_PROMPT_SLOT_KIND_LABELS[slotKind].slice(0, 4))
+      .trim()
+      .slice(0, 16),
+    desc: String(input.desc || '自定义收藏模板')
+      .trim()
+      .slice(0, 80),
     prompt,
     ...(input.previewUrl ? { previewUrl: input.previewUrl } : {}),
     builtin: false,
@@ -271,7 +282,9 @@ export type CustomAiSuitePreset = {
 
 export const CUSTOM_SUITE_PRESETS_STORAGE_KEY = 'goods_workspace_custom_ai_suite_presets_v1';
 
-export function loadCustomAiSuitePresets(storage?: Pick<Storage, 'getItem'>): CustomAiSuitePreset[] {
+export function loadCustomAiSuitePresets(
+  storage?: Pick<Storage, 'getItem'>,
+): CustomAiSuitePreset[] {
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
   if (!store) return [];
   try {
@@ -309,8 +322,12 @@ export function saveCustomAiSuitePreset(
   const nextItem: CustomAiSuitePreset = {
     id: `suite_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     name,
-    desc: String(input.desc || '').trim().slice(0, 90),
-    visualTone: String(input.visualTone || '').trim().slice(0, 60),
+    desc: String(input.desc || '')
+      .trim()
+      .slice(0, 90),
+    visualTone: String(input.visualTone || '')
+      .trim()
+      .slice(0, 60),
     ...(input.coverUrl ? { coverUrl: input.coverUrl } : {}),
     ...(input.sourceLabel ? { sourceLabel: input.sourceLabel } : {}),
     slots: input.slots,

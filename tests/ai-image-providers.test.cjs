@@ -298,7 +298,13 @@ test('OpenAI 协议：支持多参考图、response_format 400 自动重试及 /
         {
           fetch: async (_url, init) => {
             capturedForm = init.body;
-            return { ok: false, status: 404, async text() { return 'Not Found'; } };
+            return {
+              ok: false,
+              status: 404,
+              async text() {
+                return 'Not Found';
+              },
+            };
           },
         },
       ),
@@ -420,7 +426,10 @@ test('probeProviderModels：免费拉取 OpenAI / Gemini 模型列表并标注�
     },
   );
   assert.equal(openaiRes.source, 'remote');
-  assert.equal(openaiRes.models.some((m) => m.id === 'text-embedding-3-large'), false);
+  assert.equal(
+    openaiRes.models.some((m) => m.id === 'text-embedding-3-large'),
+    false,
+  );
   assert.equal(openaiRes.models[0].id, 'gpt-image-1');
   assert.equal(openaiRes.models[0].imageGen, true);
   assert.equal(openaiRes.models[0].referenceEdit, true);
@@ -438,10 +447,7 @@ test('probeProviderModels：免费拉取 OpenAI / Gemini 模型列表并标注�
     },
     {
       fetch: async (url) => {
-        assert.equal(
-          url,
-          'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',
-        );
+        assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100');
         return {
           ok: true,
           status: 200,
@@ -471,7 +477,13 @@ test('probeProviderModels：免费拉取 OpenAI / Gemini 模型列表并标注�
       apiKey: 'sk-dash-ok',
     },
     {
-      fetch: async () => ({ ok: false, status: 404, async text() { return 'not found'; } }),
+      fetch: async () => ({
+        ok: false,
+        status: 404,
+        async text() {
+          return 'not found';
+        },
+      }),
     },
   );
   assert.equal(dashRes.source, 'fallback');

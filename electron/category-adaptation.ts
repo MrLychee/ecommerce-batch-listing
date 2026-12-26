@@ -1,10 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Store } from './store';
-import type {
-  CategoryAdaptationProfile,
-  CategoryPropertySpec,
-  PlatformId,
-} from '../src/types';
+import type { CategoryAdaptationProfile, CategoryPropertySpec, PlatformId } from '../src/types';
 
 export const CATEGORY_ADAPTATION_SETTING_ID = 'category_adaptation_profiles';
 const MAX_PROFILES = 200;
@@ -29,11 +25,7 @@ export function sanitizePropertySpecs(specs: CategoryPropertySpec[]): CategoryPr
     if (!name || seen.has(name)) continue;
     seen.add(name);
     const controlType: CategoryPropertySpec['controlType'] =
-      item.controlType === 'multi'
-        ? 'multi'
-        : item.controlType === 'single'
-          ? 'single'
-          : 'text';
+      item.controlType === 'multi' ? 'multi' : item.controlType === 'single' ? 'single' : 'text';
     const options = Array.isArray(item.options)
       ? Array.from(
           new Set(
@@ -54,7 +46,9 @@ export function sanitizePropertySpecs(specs: CategoryPropertySpec[]): CategoryPr
       controlType,
       options,
       ...(item.unit ? { unit: String(item.unit).trim().slice(0, 20) } : {}),
-      ...(typeof item.maxChoose === 'number' && Number.isFinite(item.maxChoose) && item.maxChoose > 0
+      ...(typeof item.maxChoose === 'number' &&
+      Number.isFinite(item.maxChoose) &&
+      item.maxChoose > 0
         ? { maxChoose: Math.min(20, Math.round(item.maxChoose)) }
         : {}),
     });
@@ -70,9 +64,8 @@ export class CategoryAdaptationStore {
       CATEGORY_ADAPTATION_SETTING_ID,
     );
     if (!row?.value?.profiles || !Array.isArray(row.value.profiles)) return [];
-    return row.value.profiles.filter(
-      (p): p is CategoryAdaptationProfile =>
-        Boolean(p && typeof p === 'object' && p.id && p.platform && p.categoryPath),
+    return row.value.profiles.filter((p): p is CategoryAdaptationProfile =>
+      Boolean(p && typeof p === 'object' && p.id && p.platform && p.categoryPath),
     );
   }
 
@@ -144,19 +137,21 @@ export class CategoryAdaptationStore {
       id: existingIdx >= 0 ? all[existingIdx].id : input.id || `cat_${randomUUID().slice(0, 8)}`,
       platform: input.platform,
       shopId: String(input.shopId || '').trim(),
-      shopName: String(input.shopName || '').trim().slice(0, 80),
-      categoryPath: String(input.categoryPath || '').trim().slice(0, 200),
+      shopName: String(input.shopName || '')
+        .trim()
+        .slice(0, 80),
+      categoryPath: String(input.categoryPath || '')
+        .trim()
+        .slice(0, 200),
       ...(typeof input.catId === 'number' && Number.isFinite(input.catId)
         ? { catId: input.catId }
         : {}),
       freightTemplates: Array.from(
-        new Set(
-          (input.freightTemplates || [])
-            .map((s) => String(s || '').trim())
-            .filter(Boolean),
-        ),
+        new Set((input.freightTemplates || []).map((s) => String(s || '').trim()).filter(Boolean)),
       ).slice(0, 30),
-      shippingDefault: String(input.shippingDefault || '48小时内发货').trim().slice(0, 40),
+      shippingDefault: String(input.shippingDefault || '48小时内发货')
+        .trim()
+        .slice(0, 40),
       properties: sanitizePropertySpecs(input.properties || []),
       defaultValues:
         existingIdx >= 0

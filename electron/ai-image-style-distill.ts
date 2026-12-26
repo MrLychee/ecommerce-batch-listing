@@ -35,10 +35,7 @@ export type DistillVisionBackend =
       apiKey: string;
     };
 
-const SLOT_KIND_GUIDANCE: Record<
-  DistillSlotKind,
-  { label: string; tag: string; focus: string }
-> = {
+const SLOT_KIND_GUIDANCE: Record<DistillSlotKind, { label: string; tag: string; focus: string }> = {
   hero: {
     label: '首图（主图第 1 张，1:1）',
     tag: '主图模板',
@@ -117,9 +114,7 @@ export function compileDistilledStylePrompt(
   slotKind: DistillSlotKind,
   spec: DistilledStyleSpec,
 ): string {
-  const anchors = spec.visualAnchors.length
-    ? `构图锚点：${spec.visualAnchors.join('；')}。`
-    : '';
+  const anchors = spec.visualAnchors.length ? `构图锚点：${spec.visualAnchors.join('；')}。` : '';
   const lighting = spec.lighting ? `光影特征：${spec.lighting}。` : '';
   const backdrop = spec.backdrop ? `背景与材质：${spec.backdrop}。` : '';
   const palette = spec.palette.length ? `色彩体系：${spec.palette.join('、')}。` : '';
@@ -248,7 +243,9 @@ export function resolveGeminiVisionModel(configuredModel: string): {
   primary: string;
   fallback?: string;
 } {
-  const clean = String(configuredModel || '').replace(/^models\//, '').trim();
+  const clean = String(configuredModel || '')
+    .replace(/^models\//, '')
+    .trim();
   if (!clean) return { primary: 'gemini-2.5-flash' };
   if (/imagen/i.test(clean)) {
     return { primary: 'gemini-2.5-flash' };
@@ -310,7 +307,12 @@ export async function distillStyleFromImage(
       });
     };
     let resp = await callGemini(primary);
-    if (!resp.ok && (resp.status === 400 || resp.status === 404) && fallback && fallback !== primary) {
+    if (
+      !resp.ok &&
+      (resp.status === 400 || resp.status === 404) &&
+      fallback &&
+      fallback !== primary
+    ) {
       resp = await callGemini(fallback);
     }
     if (!resp.ok) {
@@ -466,16 +468,14 @@ export function parseDistilledSuiteReply(rawText: string): DistilledSuiteResult 
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 32) || '蒸馏爆款套图模板',
-    desc:
-      String(parsed.desc || '由已采集爆款商品整套蒸馏出的主图与详情图风格模板')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 90),
-    visualTone:
-      String(parsed.visualTone || '统一商业棚拍光影与留白规范')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 60),
+    desc: String(parsed.desc || '由已采集爆款商品整套蒸馏出的主图与详情图风格模板')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 90),
+    visualTone: String(parsed.visualTone || '统一商业棚拍光影与留白规范')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60),
     slots,
   };
 }
@@ -525,7 +525,12 @@ export async function distillProductSuiteFromImages(
       });
     };
     let resp = await callGeminiSuite(primary);
-    if (!resp.ok && (resp.status === 400 || resp.status === 404) && fallback && fallback !== primary) {
+    if (
+      !resp.ok &&
+      (resp.status === 400 || resp.status === 404) &&
+      fallback &&
+      fallback !== primary
+    ) {
       resp = await callGeminiSuite(fallback);
     }
     if (!resp.ok) {

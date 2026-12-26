@@ -414,7 +414,11 @@ export type TaobaoCollectedSku = {
 
 const skuIdentityKey = (sku: { props?: string[] }) =>
   (sku.props || [])
-    .map((p) => String(p || '').replace(/\s+/g, ' ').trim())
+    .map((p) =>
+      String(p || '')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
     .filter(Boolean)
     .join('\u0001');
 
@@ -429,9 +433,17 @@ export function mergeTaobaoCollectedSkus(
 ): TaobaoCollectedSku[] {
   const clean = (list: TaobaoCollectedSku[]) =>
     (list || [])
-      .filter((s) => s && (s.props?.length || String(s.price || '').trim() || String(s.qty || '').trim()))
+      .filter(
+        (s) => s && (s.props?.length || String(s.price || '').trim() || String(s.qty || '').trim()),
+      )
       .map((s) => ({
-        props: (s.props || []).map((p) => String(p || '').replace(/\s+/g, ' ').trim()).filter(Boolean),
+        props: (s.props || [])
+          .map((p) =>
+            String(p || '')
+              .replace(/\s+/g, ' ')
+              .trim(),
+          )
+          .filter(Boolean),
         price: String(s.price ?? '').trim(),
         qty: String(s.qty ?? '').trim(),
         ...(s.code ? { code: String(s.code).trim() } : {}),
@@ -1021,7 +1033,10 @@ export class TaobaoCollector {
         };
         addRows(slice.rows || []);
         if (!slice.scroll) break;
-        if (slice.scroll.top <= top || slice.scroll.top + slice.scroll.client >= slice.scroll.height - 2) {
+        if (
+          slice.scroll.top <= top ||
+          slice.scroll.top + slice.scroll.client >= slice.scroll.height - 2
+        ) {
           break;
         }
         top = slice.scroll.top;

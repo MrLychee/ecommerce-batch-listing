@@ -477,7 +477,8 @@ export async function exportCategoryAdaptedTemplate(
     const optsPreview = spec.options.length
       ? `可选值：${spec.options.slice(0, 12).join(' / ')}${spec.options.length > 12 ? ` 等${spec.options.length}项` : ''}`
       : '请按实际商品填写';
-    attributeHints[spec.name] = `${spec.required ? '【必填】' : '选填'}${typeLabel}；${optsPreview}`;
+    attributeHints[spec.name] =
+      `${spec.required ? '【必填】' : '选填'}${typeLabel}；${optsPreview}`;
     return {
       name: spec.name,
       value: profile.defaultValues[spec.name] || '',
@@ -487,7 +488,8 @@ export async function exportCategoryAdaptedTemplate(
 
   const fieldHints: Record<string, string> = {};
   if (profile.freightTemplates.length) {
-    fieldHints['运费模板'] = `本店铺可用运费模板：${profile.freightTemplates.slice(0, 8).join(' / ')}`;
+    fieldHints['运费模板'] =
+      `本店铺可用运费模板：${profile.freightTemplates.slice(0, 8).join(' / ')}`;
   }
 
   return exportProductWorkbook(sample, baseTemplatePath, assetsDirectory, {

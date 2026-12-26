@@ -39,14 +39,25 @@ function makePng(width, height, seedByte = 1) {
   ihdr[8] = 8; // bit depth
   ihdr[9] = 2; // RGB
   const idat = zlib.deflateSync(Buffer.from([0, seedByte, seedByte, seedByte]));
-  return Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([
+    sig,
+    chunk('IHDR', ihdr),
+    chunk('IDAT', idat),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 test('assertSafeMediaFolder 拒绝盘符根目录与系统/敏感配置目录，防止越权扫描', () => {
   assert.throws(() => assertSafeMediaFolder('C:\\'), /磁盘根目录/);
   assert.throws(() => assertSafeMediaFolder('C:\\Windows\\System32'), /敏感配置目录|系统目录/);
-  assert.throws(() => assertSafeMediaFolder('C:\\Users\\Administrator\\.ssh'), /敏感配置目录|系统目录/);
-  assert.throws(() => assertSafeMediaFolder('C:\\Users\\Administrator\\AppData\\Roaming'), /敏感配置目录|系统目录/);
+  assert.throws(
+    () => assertSafeMediaFolder('C:\\Users\\Administrator\\.ssh'),
+    /敏感配置目录|系统目录/,
+  );
+  assert.throws(
+    () => assertSafeMediaFolder('C:\\Users\\Administrator\\AppData\\Roaming'),
+    /敏感配置目录|系统目录/,
+  );
   assert.doesNotThrow(() => assertSafeMediaFolder('D:\\新品素材\\羽绒服01'));
 });
 

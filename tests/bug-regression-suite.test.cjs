@@ -31,31 +31,33 @@ test('回归 Bug#3（男装羽绒服 form_changed 防重保护 + 掉进页面慢
     store.saveProducts([p], []);
 
     // 复现真实场景：旧任务已有 goodsId，改资料后报 form_changed，且未走 pdd_api（掉进页面模拟模式耗时 145 秒）
-    store.saveTasks([{
-      id: 'task-down-1',
-      shopId: shop.id,
-      productId: p.id,
-      platform: 'pdd',
-      code: p.code,
-      title: p.title,
-      status: 'failed',
-      goodsId: '9988776655',
-      executionMode: undefined,
-      productSnapshot: p,
-      shopSnapshot: shop,
-      error: {
-        code: 'form_changed',
-        message: '资料已更新，重新开始前先核对旧商品是否已保存',
-        recovery: 'restart_form',
+    store.saveTasks([
+      {
+        id: 'task-down-1',
+        shopId: shop.id,
+        productId: p.id,
+        platform: 'pdd',
+        code: p.code,
+        title: p.title,
+        status: 'failed',
+        goodsId: '9988776655',
+        executionMode: undefined,
+        productSnapshot: p,
+        shopSnapshot: shop,
+        error: {
+          code: 'form_changed',
+          message: '资料已更新，重新开始前先核对旧商品是否已保存',
+          recovery: 'restart_form',
+        },
+        timings: [
+          { name: '上传主图与详情图', step: 'images', durationMs: 42000, status: 'done' },
+          { name: '页面模拟填写SKU规格', step: 'sku', durationMs: 103000, status: 'done' },
+        ],
+        logs: [{ time: new Date().toISOString(), message: '运营已将最新版商品资料用于此任务' }],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       },
-      timings: [
-        { name: '上传主图与详情图', step: 'images', durationMs: 42000, status: 'done' },
-        { name: '页面模拟填写SKU规格', step: 'sku', durationMs: 103000, status: 'done' },
-      ],
-      logs: [{ time: new Date().toISOString(), message: '运营已将最新版商品资料用于此任务' }],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }]);
+    ]);
 
     let inspectedPayload = null;
     let round = 0;
@@ -163,7 +165,10 @@ test('回归 Bug#10（脱敏诊断包 200KB 体积硬限制与极端大类目自
     name: `属性_${i}`,
     required: i < 10,
     controlType: 'single',
-    options: Array.from({ length: 80 }, (_, j) => `超长测试选项文本内容_${i}_${j}_${'X'.repeat(40)}`),
+    options: Array.from(
+      { length: 80 },
+      (_, j) => `超长测试选项文本内容_${i}_${j}_${'X'.repeat(40)}`,
+    ),
   }));
   const bundle = buildSanitizedDiagnosticBundle({
     appVersion: '0.2.3',

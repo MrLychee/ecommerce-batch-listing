@@ -2,10 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { imageSize } from 'image-size';
-import {
-  resolveGeminiVisionModel,
-  type DistillVisionBackend,
-} from './ai-image-style-distill';
+import { resolveGeminiVisionModel, type DistillVisionBackend } from './ai-image-style-distill';
 
 export type ScannedFolderImage = {
   index: number; // 1-based stable index
@@ -68,10 +65,16 @@ function detectFolderHint(relPath: string): 'main' | 'detail' | 'sku' | undefine
   if (/(?:^|[\\/])(?:sku|颜色|规格|色卡)/.test(norm) || /(?:sku|色卡)/i.test(path.basename(norm))) {
     return 'sku';
   }
-  if (/(?:^|[\\/])(?:详情|detail|desc|宝贝详情)/.test(norm) || /(?:detail|详情|长图)/i.test(path.basename(norm))) {
+  if (
+    /(?:^|[\\/])(?:详情|detail|desc|宝贝详情)/.test(norm) ||
+    /(?:detail|详情|长图)/i.test(path.basename(norm))
+  ) {
     return 'detail';
   }
-  if (/(?:^|[\\/])(?:主图|首图|轮播|main|hero)/.test(norm) || /(?:main|hero|首图|主图)/i.test(path.basename(norm))) {
+  if (
+    /(?:^|[\\/])(?:主图|首图|轮播|main|hero)/.test(norm) ||
+    /(?:main|hero|首图|主图)/i.test(path.basename(norm))
+  ) {
     return 'main';
   }
   return undefined;
@@ -99,22 +102,24 @@ const FORBIDDEN_PATH_SEGMENTS = new Set([
   '.gnupg',
 ]);
 
-/** 路径安全护栏：拒绝盘符根目录与系统/敏感配置目录，防止提示词注入或误填导致越权扫描。 */
+/** 路径安全护栏：拒绝盘符/系统根目录与敏感配置目录，防止提示词注入或误填导致越权扫描（跨 Windows / macOS）。 */
 export function assertSafeMediaFolder(resolvedRoot: string): void {
-  const normalized = path.resolve(String(resolvedRoot || '').trim());
+  const raw = String(resolvedRoot || '').trim();
+  if (!raw || /^[a-z]:[\\/]*$/i.test(raw) || /^[\\/]+$/.test(raw)) {
+    throw new Error('安全限制：不允许直接扫描磁盘根目录，请选择具体的商品素材文件夹');
+  }
+  const normalized = path.resolve(raw);
   const parsed = path.parse(normalized);
   if (normalized === parsed.root) {
     throw new Error('安全限制：不允许直接扫描磁盘根目录，请选择具体的商品素材文件夹');
   }
-  const segments = normalized
-    .slice(parsed.root.length)
+  const segments = raw
+    .replace(/^[a-z]:/i, '')
     .split(/[\\/]+/)
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
   const isWindowsTemp =
-    segments.includes('appdata') &&
-    segments.includes('local') &&
-    segments.includes('temp');
+    segments.includes('appdata') && segments.includes('local') && segments.includes('temp');
   if (
     segments.some(
       (seg) => FORBIDDEN_PATH_SEGMENTS.has(seg) && !(seg === 'appdata' && isWindowsTemp),
@@ -372,7 +377,12 @@ export function parseVisionOrganizeReply(
       const rec = item as { index?: unknown; reason?: unknown };
       const idx = Number(rec.index);
       if (byIndex.has(idx) && !discardMap.has(idx)) {
-        discardMap.set(idx, String(rec.reason || '不适合上架').trim().slice(0, 60));
+        discardMap.set(
+          idx,
+          String(rec.reason || '不适合上架')
+            .trim()
+            .slice(0, 60),
+        );
       }
     }
   }
@@ -409,7 +419,9 @@ export function parseVisionOrganizeReply(
     for (const item of parsed.skuColors) {
       if (!item || typeof item !== 'object') continue;
       const rec = item as { color?: unknown; imageIndex?: unknown };
-      const color = String(rec.color || '').trim().slice(0, 24);
+      const color = String(rec.color || '')
+        .trim()
+        .slice(0, 24);
       const idx = Number(rec.imageIndex);
       const img = byIndex.get(idx);
       if (color && img && !discardMap.has(idx) && !seenColors.has(color)) {
@@ -447,15 +459,23 @@ export function parseVisionOrganizeReply(
   const inferredAttributes: Record<string, string> = {};
   if (parsed.inferredAttributes && typeof parsed.inferredAttributes === 'object') {
     for (const [k, v] of Object.entries(parsed.inferredAttributes as Record<string, unknown>)) {
-      const ck = String(k || '').trim().slice(0, 40);
-      const cv = String(v || '').trim().slice(0, 80);
+      const ck = String(k || '')
+        .trim()
+        .slice(0, 40);
+      const cv = String(v || '')
+        .trim()
+        .slice(0, 80);
       if (ck && cv) inferredAttributes[ck] = cv;
     }
   }
 
   const sellingPoints = Array.isArray(parsed.sellingPoints)
     ? parsed.sellingPoints
-        .map((s) => String(s || '').trim().slice(0, 60))
+        .map((s) =>
+          String(s || '')
+            .trim()
+            .slice(0, 60),
+        )
         .filter(Boolean)
         .slice(0, 8)
     : [];
@@ -471,8 +491,13 @@ export function parseVisionOrganizeReply(
       skippedInvalidCount: scan.skippedInvalidCount,
       truncatedCount: scan.truncatedCount,
     },
-    titleDraft: String(parsed.titleDraft || '').trim().slice(0, 60) || path.basename(scan.folderPath),
-    categoryHint: String(parsed.categoryHint || '').trim().slice(0, 120),
+    titleDraft:
+      String(parsed.titleDraft || '')
+        .trim()
+        .slice(0, 60) || path.basename(scan.folderPath),
+    categoryHint: String(parsed.categoryHint || '')
+      .trim()
+      .slice(0, 120),
     sellingPoints,
     inferredAttributes,
     main,
@@ -553,7 +578,12 @@ export async function organizeFolderImages(
         });
       };
       let resp = await callGemini(primary);
-      if (!resp.ok && (resp.status === 400 || resp.status === 404) && fallback && fallback !== primary) {
+      if (
+        !resp.ok &&
+        (resp.status === 400 || resp.status === 404) &&
+        fallback &&
+        fallback !== primary
+      ) {
         resp = await callGemini(fallback);
       }
       if (!resp.ok) throw new Error(`Gemini 视觉整理失败（HTTP ${resp.status}）`);

@@ -122,7 +122,8 @@ test('CopilotService 多轮工具调用：查工作台 -> 探测适配类目 -> 
           return {
             message: {
               role: 'assistant',
-              content: '已完成男装 T 恤类目适配，并把 TEE-001 的面料材质补齐为「棉」。点下方按钮可导出专属 Excel。',
+              content:
+                '已完成男装 T 恤类目适配，并把 TEE-001 的面料材质补齐为「棉」。点下方按钮可导出专属 Excel。',
             },
           };
         },
@@ -136,7 +137,9 @@ test('CopilotService 多轮工具调用：查工作台 -> 探测适配类目 -> 
           catId: 555,
           freightTemplates: ['包邮模板'],
           shippingDefault: '48小时内发货',
-          properties: [{ name: '面料材质', required: true, controlType: 'single', options: ['棉'] }],
+          properties: [
+            { name: '面料材质', required: true, controlType: 'single', options: ['棉'] },
+          ],
           defaultValues: { 面料材质: '棉' },
           source: 'agent',
         });

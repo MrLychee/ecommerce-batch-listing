@@ -57,7 +57,10 @@ test('buildSanitizedDiagnosticBundle 严格白名单脱敏：绝不泄露密钥�
 
 test('uploadDiagnosticBundle 校验 HTTPS 上报地址、解析回执并妥善处理异常', async () => {
   assert.throws(() => validateDiagnosticUploadUrl('http://example.com/upload'), /HTTPS/);
-  assert.equal(validateDiagnosticUploadUrl('http://127.0.0.1:8787/diag'), 'http://127.0.0.1:8787/diag');
+  assert.equal(
+    validateDiagnosticUploadUrl('http://127.0.0.1:8787/diag'),
+    'http://127.0.0.1:8787/diag',
+  );
 
   const bundle = buildSanitizedDiagnosticBundle({
     appVersion: '0.2.2',

@@ -12,7 +12,9 @@ const {
   mapCategoryAttributesWithAgent,
 } = require('../dist-electron/electron/category-agent-mapper');
 const { extractPddCategorySchema } = require('../dist-electron/electron/platforms/pdd-api-draft');
-const { extractDouyinCategorySchema } = require('../dist-electron/electron/platforms/douyin-api-draft');
+const {
+  extractDouyinCategorySchema,
+} = require('../dist-electron/electron/platforms/douyin-api-draft');
 const { exportCategoryAdaptedTemplate } = require('../dist-electron/electron/workbook-export');
 const { importFiles } = require('../dist-electron/electron/importer');
 
@@ -29,7 +31,12 @@ test('extractPddCategorySchema 正确提取必填/单选/多选/文本类目属�
             name_alias: '选填风格',
             required: false,
             control_type: 1,
-            values: { content: [{ vid: 1, value: '简约' }, { vid: 2, value: '复古' }] },
+            values: {
+              content: [
+                { vid: 1, value: '简约' },
+                { vid: 2, value: '复古' },
+              ],
+            },
           },
           {
             id: 102,
@@ -37,7 +44,12 @@ test('extractPddCategorySchema 正确提取必填/单选/多选/文本类目属�
             name_alias: '面料材质',
             required: true,
             control_type: 1,
-            values: { content: [{ vid: 11, value: '棉' }, { vid: 12, value: '涤纶' }] },
+            values: {
+              content: [
+                { vid: 11, value: '棉' },
+                { vid: 12, value: '涤纶' },
+              ],
+            },
           },
           {
             id: 103,
@@ -84,7 +96,13 @@ test('extractPddCategorySchema 正确提取必填/单选/多选/文本类目属�
 test('mapCategoryAttributesWithAgent 严格拦截不在合法枚举内的幻觉值，并支持缓存 0 Token 复用', async () => {
   const specs = [
     { name: '面料材质', required: true, controlType: 'single', options: ['棉', '涤纶', '真丝'] },
-    { name: '适用季节', required: true, controlType: 'multi', options: ['春季', '夏季', '秋季'], maxChoose: 2 },
+    {
+      name: '适用季节',
+      required: true,
+      controlType: 'multi',
+      options: ['春季', '夏季', '秋季'],
+      maxChoose: 2,
+    },
     { name: '版型', required: true, controlType: 'single', options: ['宽松', '修身'] },
   ];
   const product = {
@@ -157,7 +175,13 @@ test('CategoryAdaptationStore 持久化档案并导出 100% 可重新导入的�
       shippingDefault: '48小时内发货',
       properties: [
         { name: '面料材质', required: true, controlType: 'single', options: ['棉', '涤纶'] },
-        { name: '适用季节', required: true, controlType: 'multi', options: ['春季', '夏季'], maxChoose: 2 },
+        {
+          name: '适用季节',
+          required: true,
+          controlType: 'multi',
+          options: ['春季', '夏季'],
+          maxChoose: 2,
+        },
       ],
       defaultValues: { 面料材质: '棉', 适用季节: '夏季' },
       source: 'agent',
@@ -235,7 +259,10 @@ test('extractDouyinCategorySchema 正确提取抖店类目必填/单选/多选/�
     },
   };
   const specs = extractDouyinCategorySchema(mockDySchema);
-  assert.equal(specs.some((s) => s.name === '品牌'), false);
+  assert.equal(
+    specs.some((s) => s.name === '品牌'),
+    false,
+  );
   assert.equal(specs.length, 4);
   assert.equal(specs[0].required, true);
   assert.equal(specs[3].name, '款式');

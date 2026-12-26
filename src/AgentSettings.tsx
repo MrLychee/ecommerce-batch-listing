@@ -348,7 +348,9 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
                 {busy === 'probe' ? '探测中…' : '探测模型'}
               </button>
             </div>
-            <small>支持标准 JSON 输出的通用模型即可；带「识图」标签的可同时用于风格蒸馏与目录看图整理。</small>
+            <small>
+              支持标准 JSON 输出的通用模型即可；带「识图」标签的可同时用于风格蒸馏与目录看图整理。
+            </small>
           </label>
           {probedModels.length > 0 ? (
             <div className="model-probe-panel">

@@ -737,8 +737,8 @@ export function extractDouyinCategorySchema(schema: DySchema): CategoryPropertyS
     const rawRules = (it as Record<string, unknown>).rules;
     const required = Boolean(
       it.required ||
-        add.required ||
-        (Array.isArray(rawRules) && rawRules.some((r: any) => r?.required)),
+      add.required ||
+      (Array.isArray(rawRules) && rawRules.some((r: any) => r?.required)),
     );
     const opts = Array.isArray(it.options)
       ? Array.from(

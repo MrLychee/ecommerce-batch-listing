@@ -71,7 +71,8 @@ const COPILOT_TOOLS = [
     type: 'function',
     function: {
       name: 'get_workspace_summary',
-      description: '查看当前软件内的店铺列表（脱敏）、商品数量、最近失败任务列表以及已缓存的类目适配档案数量。',
+      description:
+        '查看当前软件内的店铺列表（脱敏）、商品数量、最近失败任务列表以及已缓存的类目适配档案数量。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
     },
   },
@@ -79,7 +80,8 @@ const COPILOT_TOOLS = [
     type: 'function',
     function: {
       name: 'inspect_failed_task',
-      description: '查看指定失败任务（或不传 taskId 查看最近一条失败任务）的报错码、报错信息、商品类目与已填属性、最近日志。',
+      description:
+        '查看指定失败任务（或不传 taskId 查看最近一条失败任务）的报错码、报错信息、商品类目与已填属性、最近日志。',
       parameters: {
         type: 'object',
         properties: {
@@ -101,13 +103,20 @@ const COPILOT_TOOLS = [
     type: 'function',
     function: {
       name: 'probe_and_adapt_category',
-      description: '连接已登录的拼多多或抖店店铺，只读探测目标类目的后台真实必填属性与运费模板，并用 Agent 补齐推荐默认值后缓存，同时生成「导出专属 Excel」按钮。',
+      description:
+        '连接已登录的拼多多或抖店店铺，只读探测目标类目的后台真实必填属性与运费模板，并用 Agent 补齐推荐默认值后缓存，同时生成「导出专属 Excel」按钮。',
       parameters: {
         type: 'object',
         properties: {
           shopId: { type: 'string', description: '店铺 ID（可先调用 get_workspace_summary 获取）' },
-          category: { type: 'string', description: '目标类目名称或完整路径，如「男装 > T恤」或「收纳盒」' },
-          sampleTitle: { type: 'string', description: '可选，示例商品标题，用于辅助推断属性默认值' },
+          category: {
+            type: 'string',
+            description: '目标类目名称或完整路径，如「男装 > T恤」或「收纳盒」',
+          },
+          sampleTitle: {
+            type: 'string',
+            description: '可选，示例商品标题，用于辅助推断属性默认值',
+          },
         },
         required: ['shopId', 'category'],
         additionalProperties: false,
@@ -128,7 +137,10 @@ const COPILOT_TOOLS = [
             type: 'string',
             description: '可选，目标店铺 ID；提供后会自动按该店铺类目建品并弹出存草稿确认卡',
           },
-          title: { type: 'string', description: '可选，指定商品标题；留空则使用看图推断的标题草稿' },
+          title: {
+            type: 'string',
+            description: '可选，指定商品标题；留空则使用看图推断的标题草稿',
+          },
           category: { type: 'string', description: '可选，指定目标类目；留空则使用看图推断的类目' },
           groupPrice: { type: 'string', description: '可选，默认售价（元），默认「99」' },
           stock: { type: 'string', description: '可选，默认库存，默认「100」' },
@@ -151,7 +163,10 @@ const COPILOT_TOOLS = [
       parameters: {
         type: 'object',
         properties: {
-          shopId: { type: 'string', description: '目标店铺 ID（可先用 get_workspace_summary 获取）' },
+          shopId: {
+            type: 'string',
+            description: '目标店铺 ID（可先用 get_workspace_summary 获取）',
+          },
           title: { type: 'string', description: '商品标题' },
           category: { type: 'string', description: '目标类目名称或完整路径，如「男装 > 羽绒服」' },
           code: { type: 'string', description: '可选，自定义商品编码；留空自动生成' },
@@ -201,7 +216,8 @@ const COPILOT_TOOLS = [
     type: 'function',
     function: {
       name: 'propose_create_draft_task',
-      description: '为资料库中已有商品生成「推送至指定店铺保存草稿」确认卡，供用户点击确认后启动存草稿。',
+      description:
+        '为资料库中已有商品生成「推送至指定店铺保存草稿」确认卡，供用户点击确认后启动存草稿。',
       parameters: {
         type: 'object',
         properties: {
@@ -217,7 +233,8 @@ const COPILOT_TOOLS = [
     type: 'function',
     function: {
       name: 'patch_product_attributes',
-      description: '只修改本地商品资料库中某件商品的属性或类目（不操作线上店铺），常用于补齐缺失的必填类目属性。',
+      description:
+        '只修改本地商品资料库中某件商品的属性或类目（不操作线上店铺），常用于补齐缺失的必填类目属性。',
       parameters: {
         type: 'object',
         properties: {
@@ -239,7 +256,8 @@ const COPILOT_TOOLS = [
     type: 'function',
     function: {
       name: 'propose_retry_task',
-      description: '为某条失败任务生成「确认重跑存草稿」卡片，供用户点击确认后执行（绝不绕过用户确认直接跑店）。',
+      description:
+        '为某条失败任务生成「确认重跑存草稿」卡片，供用户点击确认后执行（绝不绕过用户确认直接跑店）。',
       parameters: {
         type: 'object',
         properties: {
@@ -254,7 +272,8 @@ const COPILOT_TOOLS = [
     type: 'function',
     function: {
       name: 'prepare_diagnostic_report',
-      description: '遇到底层接口变化、特殊规格绑定等软件暂不支持的问题时，生成「打开脱敏诊断包」卡片供用户预览并一键上报/导出。',
+      description:
+        '遇到底层接口变化、特殊规格绑定等软件暂不支持的问题时，生成「打开脱敏诊断包」卡片供用户预览并一键上报/导出。',
       parameters: {
         type: 'object',
         properties: {
@@ -295,7 +314,9 @@ export class CopilotService {
 
     const attachedAssets = Array.isArray(input.attachedAssets) ? input.attachedAssets : [];
     const userHistory = (input.messages || [])
-      .filter((m) => (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim())
+      .filter(
+        (m) => (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim(),
+      )
       .slice(-12)
       .map((m) => ({ role: m.role, content: String(m.content).trim().slice(0, 2000) }));
 
@@ -306,8 +327,12 @@ export class CopilotService {
     if (attachedAssets.length > 0) {
       const last = userHistory[userHistory.length - 1];
       if (last && last.role === 'user') {
-        const mainIds = attachedAssets.filter((a) => a.role === 'main').map((a) => `${a.name}(id=${a.id})`);
-        const detailIds = attachedAssets.filter((a) => a.role === 'detail').map((a) => `${a.name}(id=${a.id})`);
+        const mainIds = attachedAssets
+          .filter((a) => a.role === 'main')
+          .map((a) => `${a.name}(id=${a.id})`);
+        const detailIds = attachedAssets
+          .filter((a) => a.role === 'detail')
+          .map((a) => `${a.name}(id=${a.id})`);
         const note = [
           mainIds.length ? `已附带主图：${mainIds.join('、')}` : '',
           detailIds.length ? `已附带详情图：${detailIds.join('、')}` : '',
@@ -461,8 +486,7 @@ export class CopilotService {
       }
       const shop = shops.find((s) => s.id === task.shopId);
       const needsNewRelease =
-        task.error?.code === 'unsupported_category_spec' ||
-        task.error?.code === 'platform_changed';
+        task.error?.code === 'unsupported_category_spec' || task.error?.code === 'platform_changed';
       const isPageFallback =
         (shop?.platform || 'pdd') === 'pdd' && task.executionMode !== 'pdd_api';
       const stepTimings = (task.timings || []).slice(-12).map((s) => ({
@@ -545,7 +569,11 @@ export class CopilotService {
           freightTemplates: res.profile.freightTemplates,
           requiredProperties: res.profile.properties
             .filter((p) => p.required)
-            .map((p) => ({ name: p.name, controlType: p.controlType, options: p.options.slice(0, 12) })),
+            .map((p) => ({
+              name: p.name,
+              controlType: p.controlType,
+              options: p.options.slice(0, 12),
+            })),
           mappedDefaults: res.profile.defaultValues,
           unresolved: res.unresolved,
         },
@@ -752,8 +780,16 @@ export class CopilotService {
           categoryHint: organized.categoryHint,
           sellingPoints: organized.sellingPoints,
           inferredAttributes: organized.inferredAttributes,
-          mainFiles: organized.main.map((i, idx) => ({ order: idx + 1, file: i.relPath, size: `${i.width}×${i.height}` })),
-          detailFiles: organized.detail.map((i, idx) => ({ order: idx + 1, file: i.relPath, size: `${i.width}×${i.height}` })),
+          mainFiles: organized.main.map((i, idx) => ({
+            order: idx + 1,
+            file: i.relPath,
+            size: `${i.width}×${i.height}`,
+          })),
+          detailFiles: organized.detail.map((i, idx) => ({
+            order: idx + 1,
+            file: i.relPath,
+            size: `${i.width}×${i.height}`,
+          })),
           skuColors: organized.skuColors.map((s) => ({ color: s.color, file: s.image.relPath })),
           discarded: organized.discarded.map((d) => ({ file: d.image.relPath, reason: d.reason })),
           ...(createdInfo ? { createdProduct: createdInfo } : {}),
@@ -773,7 +809,11 @@ export class CopilotService {
 
       let profile = this.deps.adaptationStore.find(platform, shop.id, rawCategory);
       let adaptNote = profile ? '已命中本地类目适配缓存' : '';
-      if (!profile && args.autoAdaptCategory !== false && (platform === 'pdd' || platform === 'douyin')) {
+      if (
+        !profile &&
+        args.autoAdaptCategory !== false &&
+        (platform === 'pdd' || platform === 'douyin')
+      ) {
         try {
           const adapted = await this.deps.probeAndAdaptCategory({
             shopId: shop.id,
@@ -808,7 +848,8 @@ export class CopilotService {
       draft.category = profile?.categoryPath || rawCategory;
       draft.brand = String(args.brand || '').trim() || profile?.defaultValues?.['品牌'] || '无品牌';
       draft.freight = String(args.freight || '').trim() || profile?.freightTemplates?.[0] || '';
-      draft.shipping = String(args.shipping || '').trim() || profile?.shippingDefault || '48小时内发货';
+      draft.shipping =
+        String(args.shipping || '').trim() || profile?.shippingDefault || '48小时内发货';
 
       const rawSkus = Array.isArray(args.skus) ? args.skus : [];
       draft.skus = rawSkus.length
@@ -827,7 +868,9 @@ export class CopilotService {
       if (platform === 'pdd' && !draft.reference) {
         const firstPrice = Number(draft.skus[0]?.single || draft.skus[0]?.group);
         if (Number.isFinite(firstPrice) && firstPrice > 0) {
-          draft.reference = String(Math.max(Math.ceil(firstPrice * 1.5), Math.ceil(firstPrice) + 1));
+          draft.reference = String(
+            Math.max(Math.ceil(firstPrice * 1.5), Math.ceil(firstPrice) + 1),
+          );
         }
       }
 
@@ -950,7 +993,10 @@ export class CopilotService {
       if (typeof args.freight === 'string' && args.freight.trim()) {
         next.freight = args.freight.trim();
       }
-      const attrs = args.attributes && typeof args.attributes === 'object' ? (args.attributes as Record<string, unknown>) : {};
+      const attrs =
+        args.attributes && typeof args.attributes === 'object'
+          ? (args.attributes as Record<string, unknown>)
+          : {};
       const list = [...(next.attributes || [])];
       const updatedKeys: string[] = [];
       for (const [k, v] of Object.entries(attrs)) {
@@ -966,7 +1012,13 @@ export class CopilotService {
       this.deps.store.saveProducts([next], []);
       return {
         summary: `已更新本地商品「${next.code}」${updatedKeys.length ? `属性：${updatedKeys.join('、')}` : '资料'}`,
-        data: { ok: true, code: next.code, category: next.category, freight: next.freight, updatedKeys },
+        data: {
+          ok: true,
+          code: next.code,
+          category: next.category,
+          freight: next.freight,
+          updatedKeys,
+        },
       };
     }
 

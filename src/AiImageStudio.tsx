@@ -92,9 +92,9 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
   const [primaryRefId, setPrimaryRefId] = useState('');
   const [styleRefAsset, setStyleRefAsset] = useState<Asset | null>(null);
   const [distillingStyle, setDistillingStyle] = useState(false);
-  const [libraryStylePickerMode, setLibraryStylePickerMode] = useState<
-    null | 'styleRef' | 'suite'
-  >(null);
+  const [libraryStylePickerMode, setLibraryStylePickerMode] = useState<null | 'styleRef' | 'suite'>(
+    null,
+  );
   const [libraryStyleProductId, setLibraryStyleProductId] = useState('');
   const [distillingSuite, setDistillingSuite] = useState(false);
   const [customSuites, setCustomSuites] = useState<CustomAiSuitePreset[]>(() =>
@@ -133,7 +133,9 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
   const [customPresets, setCustomPresets] = useState<AiImagePromptPreset[]>(() =>
     loadCustomAiPromptPresets(),
   );
-  const [presetFilter, setPresetFilter] = useState<AiPromptPresetCategory | 'all' | 'custom'>('all');
+  const [presetFilter, setPresetFilter] = useState<AiPromptPresetCategory | 'all' | 'custom'>(
+    'all',
+  );
   const [galleryPool, setGalleryPool] = useState<AiPromptSlotKind | 'all'>('hero');
   const [pickedHeroId, setPickedHeroId] = useState<string>('lock_luxury_studio');
   const [pickedCarouselIds, setPickedCarouselIds] = useState<string[]>([
@@ -326,8 +328,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
     setError('');
     const nextTitles: Partial<Record<PlatformId, string>> = { ...platformTitles };
     // 若当前平台还没标题且写了产品说明，自动补齐基础标题
-    const fallbackName =
-      productDescription.trim().split(/\r?\n/)[0]?.slice(0, 30) || '当前商品';
+    const fallbackName = productDescription.trim().split(/\r?\n/)[0]?.slice(0, 30) || '当前商品';
     const sellingPoints = productDescription.trim().replace(/\s+/g, ' ').slice(0, 120);
 
     const builtSlots: StudioSlotState[] = [];
@@ -362,7 +363,9 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
     setActiveTab('all');
     setCanvasView('gallery');
     setDrawerSlotId(builtSlots[0]?.id || null);
-    onNotice(`已按爆款套图「${suite.name}」铺好 ${builtSlots.length} 张分镜，核对后点「开始批量生图」即可`);
+    onNotice(
+      `已按爆款套图「${suite.name}」铺好 ${builtSlots.length} 张分镜，核对后点「开始批量生图」即可`,
+    );
   };
 
   const libraryPickerProduct =
@@ -377,7 +380,14 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
     return [
       { label: '宝贝详情图', assets: pick(libraryPickerProduct.detail) },
       { label: '商品主图', assets: pick(libraryPickerProduct.main) },
-      { label: '3:4 / 其他图位', assets: [...pick(libraryPickerProduct.threeToFour), ...pick(libraryPickerProduct.whiteBg), ...pick(libraryPickerProduct.usp)] },
+      {
+        label: '3:4 / 其他图位',
+        assets: [
+          ...pick(libraryPickerProduct.threeToFour),
+          ...pick(libraryPickerProduct.whiteBg),
+          ...pick(libraryPickerProduct.usp),
+        ],
+      },
     ].filter((g) => g.assets.length > 0);
   }, [libraryPickerProduct]);
 
@@ -494,17 +504,13 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
             prev.includes(created.id) ? prev : [...prev, created.id],
           );
         } else {
-          setPickedDetailIds((prev) =>
-            prev.includes(created.id) ? prev : [...prev, created.id],
-          );
+          setPickedDetailIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
         }
       }
       setDistillModalOpen(false);
       setCanvasView('presets');
       setGalleryPool(distillPreview.slotKind);
-      onNotice(
-        `已存入「${AI_PROMPT_SLOT_KIND_LABELS[distillPreview.slotKind]}」并自动加入组合栏`,
-      );
+      onNotice(`已存入「${AI_PROMPT_SLOT_KIND_LABELS[distillPreview.slotKind]}」并自动加入组合栏`);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -540,9 +546,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
             prev.includes(created.id) ? prev : [...prev, created.id],
           );
         } else {
-          setPickedDetailIds((prev) =>
-            prev.includes(created.id) ? prev : [...prev, created.id],
-          );
+          setPickedDetailIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
         }
       }
       setCanvasView('presets');
@@ -954,8 +958,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
     }
     setError('');
     const nextTitles: Partial<Record<PlatformId, string>> = { ...platformTitles };
-    const fallbackName =
-      productDescription.trim().split(/\r?\n/)[0]?.slice(0, 30) || '当前商品';
+    const fallbackName = productDescription.trim().split(/\r?\n/)[0]?.slice(0, 30) || '当前商品';
     const sellingPoints = productDescription.trim().replace(/\s+/g, ' ').slice(0, 120);
 
     const builtSlots: StudioSlotState[] = [];
@@ -1732,9 +1735,18 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                     <div className="ai-preset-tabs">
                       {(
                         [
-                          ['hero', `主图 (${allPresetsMerged.filter((p) => p.slotKind === 'hero').length})`],
-                          ['carousel', `轮播 (${allPresetsMerged.filter((p) => p.slotKind === 'carousel').length})`],
-                          ['detail', `详情 (${allPresetsMerged.filter((p) => p.slotKind === 'detail').length})`],
+                          [
+                            'hero',
+                            `主图 (${allPresetsMerged.filter((p) => p.slotKind === 'hero').length})`,
+                          ],
+                          [
+                            'carousel',
+                            `轮播 (${allPresetsMerged.filter((p) => p.slotKind === 'carousel').length})`,
+                          ],
+                          [
+                            'detail',
+                            `详情 (${allPresetsMerged.filter((p) => p.slotKind === 'detail').length})`,
+                          ],
                           ['all', `全部 (${allPresetsMerged.length})`],
                         ] as const
                       ).map(([poolKey, label]) => (
@@ -1834,7 +1846,11 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                           return (
                             <div key={suite.id} className="ai-suite-card">
                               {suite.coverUrl ? (
-                                <img src={suite.coverUrl} alt={suite.name} className="ai-suite-cover" />
+                                <img
+                                  src={suite.coverUrl}
+                                  alt={suite.name}
+                                  className="ai-suite-cover"
+                                />
                               ) : null}
                               <div className="ai-suite-body">
                                 <div className="ai-suite-title-row">
@@ -1939,7 +1955,10 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                       })}
                     </div>
                   ) : (
-                    <div className="ai-preset-empty" style={{ padding: '24px 8px', textAlign: 'center' }}>
+                    <div
+                      className="ai-preset-empty"
+                      style={{ padding: '24px 8px', textAlign: 'center' }}
+                    >
                       本池暂无模板，可点右上角「从商品库蒸馏」或「+ 本地图蒸馏」沉淀专属模板。
                     </div>
                   )}
@@ -1980,7 +1999,8 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                         className="button ghost small"
                         onClick={() => setCanvasView('presets')}
                       >
-                        查看全部 {BUILTIN_AI_IMAGE_PROMPT_PRESETS.length + customPresets.length} 套模板 →
+                        查看全部 {BUILTIN_AI_IMAGE_PROMPT_PRESETS.length + customPresets.length}{' '}
+                        套模板 →
                       </button>
                     </div>
                     <div className="ai-empty-presets-row">
@@ -2247,7 +2267,16 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                     ) : null}
                     <div className="ai-preset-tabs">
                       {(
-                        ['all', 'custom', 'hero', 'selling', 'apparel', 'beauty', 'food', 'tech'] as const
+                        [
+                          'all',
+                          'custom',
+                          'hero',
+                          'selling',
+                          'apparel',
+                          'beauty',
+                          'food',
+                          'tech',
+                        ] as const
                       ).map((cat) => (
                         <button
                           key={cat}
@@ -2256,7 +2285,9 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                           onClick={() => setPresetFilter(cat)}
                         >
                           {AI_PROMPT_PRESET_CATEGORY_LABELS[cat]}
-                          {cat === 'custom' && customPresets.length ? ` (${customPresets.length})` : ''}
+                          {cat === 'custom' && customPresets.length
+                            ? ` (${customPresets.length})`
+                            : ''}
                         </button>
                       ))}
                     </div>
@@ -2451,7 +2482,8 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                 >
                   {productsWithImages.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.code} · {p.title || '未命名商品'}（主图 {p.main.length} / 详情 {p.detail.length}）
+                      {p.code} · {p.title || '未命名商品'}（主图 {p.main.length} / 详情{' '}
+                      {p.detail.length}）
                     </option>
                   ))}
                 </select>
@@ -2586,11 +2618,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
             ) : null}
 
             <div className="ai-distill-footer">
-              <button
-                type="button"
-                className="button"
-                onClick={() => setDistillModalOpen(false)}
-              >
+              <button type="button" className="button" onClick={() => setDistillModalOpen(false)}>
                 关闭
               </button>
               <button
@@ -2607,11 +2635,7 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                 {distillingStyle ? '正在结构化蒸馏…' : distillPreview ? '重新蒸馏' : '开始蒸馏'}
               </button>
               {distillPreview ? (
-                <button
-                  type="button"
-                  className="button primary"
-                  onClick={handleSaveModalDistill}
-                >
+                <button type="button" className="button primary" onClick={handleSaveModalDistill}>
                   <Check size={14} strokeWidth={2} />
                   存入模板池并加入组合
                 </button>
@@ -2640,7 +2664,8 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
                 >
                   {productsWithImages.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.code} · {p.title || '未命名商品'}（主图 {p.main.length} / 详情 {p.detail.length}）
+                      {p.code} · {p.title || '未命名商品'}（主图 {p.main.length} / 详情{' '}
+                      {p.detail.length}）
                     </option>
                   ))}
                 </select>
@@ -2648,7 +2673,8 @@ export function AiImageStudio({ products, onCommitted, onNotice }: Props) {
             </div>
             {libraryStylePickerMode === 'suite' && libraryPickerProduct ? (
               <div className="ai-suite-picker-hint">
-                AI 将自动抽样该商品的 <strong>首图(主图1) + 轮播图 + 代表详情图</strong>（最多 6 张），剥离原商品后蒸馏成一套可直接复用到新品的完整分镜模板。
+                AI 将自动抽样该商品的 <strong>首图(主图1) + 轮播图 + 代表详情图</strong>（最多 6
+                张），剥离原商品后蒸馏成一套可直接复用到新品的完整分镜模板。
               </div>
             ) : null}
             <div className="ai-lib-picker-scroll">

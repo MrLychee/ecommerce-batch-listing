@@ -1042,34 +1042,36 @@ export class TaobaoPublish {
     await this.deps.step(
       '上传轮播图与详情图',
       async () => {
-        const located = await this.bridge.wait(
-          async () => {
-            this.deps.guard();
-            const res = await this.bridge.eval<{
-              selector: string;
-              url: string;
-              tabs: string[];
-              inputs: Record<string, unknown>[];
-            }>(TB_LOCATE_IMAGE_UPLOAD_INPUT);
-            return res?.selector ? res : false;
-          },
-          15000,
-          '找不到图片上传控件',
-        ).catch(async (error) => {
-          if (!(error instanceof ExecutionError && error.code === 'page_timeout')) throw error;
-          const diag = await this.bridge
-            .eval<{ url: string; tabs: string[]; inputs: Record<string, unknown>[] }>(
-              TB_LOCATE_IMAGE_UPLOAD_INPUT,
-            )
-            .catch(() => ({ url: '', tabs: [], inputs: [] }));
-          throw new ExecutionError(
-            'form_changed',
-            `找不到图片上传控件（页面共检测到 ${diag.inputs.length} 个文件输入框；当前页：${diag.url || '未知'}）`,
-            'inspect_form',
-            true,
-            diag,
-          );
-        });
+        const located = await this.bridge
+          .wait(
+            async () => {
+              this.deps.guard();
+              const res = await this.bridge.eval<{
+                selector: string;
+                url: string;
+                tabs: string[];
+                inputs: Record<string, unknown>[];
+              }>(TB_LOCATE_IMAGE_UPLOAD_INPUT);
+              return res?.selector ? res : false;
+            },
+            15000,
+            '找不到图片上传控件',
+          )
+          .catch(async (error) => {
+            if (!(error instanceof ExecutionError && error.code === 'page_timeout')) throw error;
+            const diag = await this.bridge
+              .eval<{ url: string; tabs: string[]; inputs: Record<string, unknown>[] }>(
+                TB_LOCATE_IMAGE_UPLOAD_INPUT,
+              )
+              .catch(() => ({ url: '', tabs: [], inputs: [] }));
+            throw new ExecutionError(
+              'form_changed',
+              `找不到图片上传控件（页面共检测到 ${diag.inputs.length} 个文件输入框；当前页：${diag.url || '未知'}）`,
+              'inspect_form',
+              true,
+              diag,
+            );
+          });
         const files = dedupeTaobaoUploadFiles(mainFiles, detailFiles).map((file) => ({
           path: file,
           name: path.basename(file),

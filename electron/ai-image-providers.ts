@@ -299,9 +299,7 @@ async function generateGemini(
     }
   }
   const reasonParts = [
-    payload?.promptFeedback?.blockReason
-      ? `拦截原因：${payload.promptFeedback.blockReason}`
-      : '',
+    payload?.promptFeedback?.blockReason ? `拦截原因：${payload.promptFeedback.blockReason}` : '',
     firstCandidate?.finishReason && firstCandidate.finishReason !== 'STOP'
       ? `结束状态：${firstCandidate.finishReason}`
       : '',
@@ -598,7 +596,8 @@ const IMAGE_MODEL_RE =
   /(?:image|imagen|flux|seedream|wanx|dall-e|gpt-image|ideogram|midjourney|sdxl|stable-diffusion|qwen-image|kolors|jimeng|recraft|nano-banana|banana)/i;
 const VISION_MODEL_RE =
   /(?:gemini-(?:1\.5|2\.|3\.)|gpt-4o|gpt-4\.1|gpt-5|claude-3|claude-4|qwen.*vl|doubao.*vision|glm-4v|glm-4\.5v|internvl|llava|vision|omni)/i;
-const PURE_NON_VISION_RE = /(?:imagen|dall-e|flux|wanx|seedream|sdxl|t2i|embedding|whisper|tts|audio|moderation)/i;
+const PURE_NON_VISION_RE =
+  /(?:imagen|dall-e|flux|wanx|seedream|sdxl|t2i|embedding|whisper|tts|audio|moderation)/i;
 const NON_CHAT_MODEL_RE = /(?:embedding|whisper|tts|moderation|babbage|davinci|rerank)/i;
 
 const FALLBACK_MODELS_BY_PROTOCOL: Record<ImageProviderProtocol, string[]> = {

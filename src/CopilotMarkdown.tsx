@@ -47,7 +47,9 @@ function isTableSeparator(line: string): boolean {
 
 /** 轻量安全 Markdown 富文本渲染器：支持 GFM 表格、标题、有序/无序列表、代码块、引用与粗体。 */
 export function CopilotMarkdown({ content }: { content: string }) {
-  const lines = String(content || '').replace(/\r\n/g, '\n').split('\n');
+  const lines = String(content || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n');
   const blocks: ReactNode[] = [];
   let i = 0;
   let key = 0;
@@ -83,7 +85,11 @@ export function CopilotMarkdown({ content }: { content: string }) {
       const headers = splitTableRow(lines[i]);
       i += 2;
       const bodyRows: string[][] = [];
-      while (i < lines.length && lines[i].trim().includes('|') && !lines[i].trim().startsWith('```')) {
+      while (
+        i < lines.length &&
+        lines[i].trim().includes('|') &&
+        !lines[i].trim().startsWith('```')
+      ) {
         bodyRows.push(splitTableRow(lines[i]));
         i += 1;
       }

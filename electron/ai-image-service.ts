@@ -252,9 +252,7 @@ export class AiImageService {
   }
 
   /** 对已采集/导入商品的主图 + 轮播图 + 详情图一次性整套蒸馏成可复用的爆款套图模板。 */
-  async distillProductSuite(input: {
-    productId: string;
-  }): Promise<
+  async distillProductSuite(input: { productId: string }): Promise<
     DistilledSuiteResult & {
       coverUrl: string;
       sourceProductCode: string;
@@ -283,7 +281,10 @@ export class AiImageService {
       picks.push({ label: '详情图1', asset: detailAssets[0] });
     } else if (detailAssets.length >= 2) {
       picks.push({ label: '详情图(首屏)', asset: detailAssets[0] });
-      const midIdx = Math.min(detailAssets.length - 1, Math.max(1, Math.floor(detailAssets.length / 2)));
+      const midIdx = Math.min(
+        detailAssets.length - 1,
+        Math.max(1, Math.floor(detailAssets.length / 2)),
+      );
       picks.push({ label: '详情图(核心卖点屏)', asset: detailAssets[midIdx] });
     }
 

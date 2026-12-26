@@ -91,11 +91,7 @@ export class PlatformRegistry {
       };
     }
     if (platform === 'douyin') {
-      const douyin = new DouyinAdapter(
-        this.userDataDirectory,
-        this.decrypt,
-        this.categoryAgent,
-      );
+      const douyin = new DouyinAdapter(this.userDataDirectory, this.decrypt, this.categoryAgent);
       return {
         id: 'douyin',
         portal: platformMeta('douyin').portal,
@@ -110,11 +106,7 @@ export class PlatformRegistry {
         probeCategorySchema: (shop, category) => douyin.probeCategorySchema(shop, category),
       };
     }
-    const pdd = new PddAdapter(
-      this.userDataDirectory,
-      this.decrypt,
-      this.categoryAgent,
-    );
+    const pdd = new PddAdapter(this.userDataDirectory, this.decrypt, this.categoryAgent);
     return {
       id: 'pdd',
       portal: platformMeta('pdd').portal,

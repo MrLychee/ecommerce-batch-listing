@@ -13,7 +13,9 @@ export type AttributeMapperModelClient = {
 };
 
 /** 收集商品当前已填写的所有属性键值对（含主字段：品牌/材质/适用人群/是否可折叠）。 */
-export function collectProductAttributeMap(product: Pick<Product, 'brand' | 'material' | 'audience' | 'foldable' | 'attributes'>): Map<string, string> {
+export function collectProductAttributeMap(
+  product: Pick<Product, 'brand' | 'material' | 'audience' | 'foldable' | 'attributes'>,
+): Map<string, string> {
   const map = new Map<string, string>();
   const add = (k: string, v?: string) => {
     const ck = String(k || '').trim();
@@ -137,7 +139,10 @@ export function mergeMappedAttributes(
  * 强制做二次白名单校验：任何不在 spec.options 内的幻觉值都会被丢弃并归入 unresolved。
  */
 export async function mapCategoryAttributesWithAgent(input: {
-  product: Pick<Product, 'title' | 'category' | 'brand' | 'material' | 'audience' | 'foldable' | 'skus' | 'attributes'>;
+  product: Pick<
+    Product,
+    'title' | 'category' | 'brand' | 'material' | 'audience' | 'foldable' | 'skus' | 'attributes'
+  >;
   categoryPath: string;
   missingSpecs: CategoryPropertySpec[];
   modelClient: AttributeMapperModelClient;

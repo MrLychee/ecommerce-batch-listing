@@ -11259,7 +11259,9 @@ dialog.modal[open],
   background: var(--surface);
   cursor: pointer;
   text-align: left;
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  transition:
+    transform 0.14s ease,
+    box-shadow 0.14s ease;
 }
 .ai-empty-preset-card:hover {
   transform: translateY(-2px);
@@ -11419,7 +11421,9 @@ dialog.modal[open],
   display: flex;
   flex-direction: column;
   text-align: center;
-  transition: border-color 0.14s ease, transform 0.14s ease;
+  transition:
+    border-color 0.14s ease,
+    transform 0.14s ease;
 }
 .ai-lib-picker-tile:hover {
   border-color: var(--accent, #2563eb);

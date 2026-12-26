@@ -740,13 +740,20 @@ export function installDevBrowserShim(): void {
     },
     aiImageCancel: async () => ({ cancelled: 0 }),
     aiImageDistillStyle: async (input) => ({
-      slotKind:
-        input?.slotKind && input.slotKind !== 'auto' ? input.slotKind : 'hero',
+      slotKind: input?.slotKind && input.slotKind !== 'auto' ? input.slotKind : 'hero',
       name: '开发预览风格',
       tag: '主图模板',
       desc: '预览模式蒸馏示例风格',
       prompt: '100%完整保留上传原图「{{product}}」的全部原始外观细节，突出「{{sellingPoints}}」。',
-      asset: { id: 'demo', name: 'demo.jpg', url: '', width: 800, height: 800, bytes: 1024, format: 'jpg' },
+      asset: {
+        id: 'demo',
+        name: 'demo.jpg',
+        url: '',
+        width: 800,
+        height: 800,
+        bytes: 1024,
+        format: 'jpg',
+      },
     }),
     aiImageDistillProductSuite: async () => ({
       name: '开发预览爆款套图',

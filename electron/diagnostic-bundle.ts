@@ -14,7 +14,10 @@ const SENSITIVE_PATTERNS: [RegExp, string][] = [
   // API Keys / Bearer tokens / Cookies
   [/\b(?:sk|pk|pb|ghp|gho|AIza)[-_A-Za-z0-9]{8,}\b/g, '[REDACTED_KEY]'],
   [/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]'],
-  [/(?:cookie|authorization|token|password|passwd|secret)\s*[:=]\s*[^\s;,"']+/gi, '[REDACTED_SECRET]'],
+  [
+    /(?:cookie|authorization|token|password|passwd|secret)\s*[:=]\s*[^\s;,"']+/gi,
+    '[REDACTED_SECRET]',
+  ],
   // 带查询参数的链接（可能含签名或会话参数）
   [/https?:\/\/[^\s"'<>]+\?[^\s"'<>]+/gi, '[REDACTED_URL]'],
   // 邮箱与大陆手机号
@@ -69,18 +72,10 @@ export function buildSanitizedDiagnosticBundle(input: {
   userNote?: string;
 }): DiagnosticBundle {
   const snapshot = input.task?.productSnapshot;
-  const categoryPath = sanitizeDiagnosticText(
-    input.categoryPath || snapshot?.category || '',
-    180,
-  );
+  const categoryPath = sanitizeDiagnosticText(input.categoryPath || snapshot?.category || '', 180);
   const errorCode = sanitizeDiagnosticText(input.task?.error?.code || 'manual_feedback', 64);
-  const errorStage = sanitizeDiagnosticText(
-    input.task?.checkpoint?.step || '',
-    64,
-  );
-  const rawDetails = input.task?.error?.details
-    ? JSON.stringify(input.task.error.details)
-    : '';
+  const errorStage = sanitizeDiagnosticText(input.task?.checkpoint?.step || '', 64);
+  const rawDetails = input.task?.error?.details ? JSON.stringify(input.task.error.details) : '';
   const sanitizedMessage = sanitizeDiagnosticText(
     [input.task?.error?.message, rawDetails].filter(Boolean).join(' | '),
     600,
@@ -88,11 +83,12 @@ export function buildSanitizedDiagnosticBundle(input: {
   const skuDimensionCount = snapshot?.skus?.length
     ? Math.max(
         1,
-        ...snapshot.skus.map((s) =>
-          String(s.spec || '')
-            .split(/[/,，;；|]+/)
-            .map((x) => x.trim())
-            .filter(Boolean).length || 1,
+        ...snapshot.skus.map(
+          (s) =>
+            String(s.spec || '')
+              .split(/[/,，;；|]+/)
+              .map((x) => x.trim())
+              .filter(Boolean).length || 1,
         ),
       )
     : 0;
@@ -116,9 +112,7 @@ export function buildSanitizedDiagnosticBundle(input: {
       : {}),
     propertySpecs: propSpecs,
     skuDimensionCount,
-    ...(input.userNote?.trim()
-      ? { userNote: sanitizeDiagnosticText(input.userNote, 400) }
-      : {}),
+    ...(input.userNote?.trim() ? { userNote: sanitizeDiagnosticText(input.userNote, 400) } : {}),
   });
 
   let bundle = makeBundle(specs);

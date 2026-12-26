@@ -1,13 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  Check,
-  ChevronDown,
-  Copy,
-  Download,
-  LoaderCircle,
-  Send,
-  ShieldCheck,
-} from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, LoaderCircle, Send, ShieldCheck } from 'lucide-react';
 import { Modal } from './components';
 import type { DiagnosticBundle, PlatformId } from './types';
 
@@ -88,7 +80,9 @@ export function DiagnosticReportModal({
     if (busy || loading) return;
     if (!endpointUrl.trim()) {
       setShowUrlInput(true);
-      setError('尚未配置诊断日志接收地址，请在下方填写 HTTPS 上报地址，或直接点击「本地导出 JSON」');
+      setError(
+        '尚未配置诊断日志接收地址，请在下方填写 HTTPS 上报地址，或直接点击「本地导出 JSON」',
+      );
       return;
     }
     setBusy('upload');
@@ -214,11 +208,7 @@ export function DiagnosticReportModal({
         ) : (
           <div className="diag-url-hint">
             <span>未配置云端接收地址时可直接「本地导出 JSON」，或点右侧填写接收接口。</span>
-            <button
-              type="button"
-              className="button"
-              onClick={() => setShowUrlInput(true)}
-            >
+            <button type="button" className="button" onClick={() => setShowUrlInput(true)}>
               配置上报地址
             </button>
           </div>

@@ -53,7 +53,9 @@ export class ShopService {
         : DEFAULT_PLATFORM;
     requireEnabledPlatform(platform);
     const accountType = pddAccountKind(account);
-    const hasBitBrowser = raw.browserProfile?.provider === 'bitbrowser' || Boolean(existing?.browserProfile?.profileId && raw.browserProfile !== null);
+    const hasBitBrowser =
+      raw.browserProfile?.provider === 'bitbrowser' ||
+      Boolean(existing?.browserProfile?.profileId && raw.browserProfile !== null);
     const loginMode =
       platform === 'douyin'
         ? raw.loginMode || existing?.loginMode || (accountType === 'mobile' ? 'sms' : 'password')
@@ -61,7 +63,11 @@ export class ShopService {
           ? 'sms'
           : 'password';
     if (!['sms', 'password'].includes(loginMode)) throw new Error('登录方式不正确');
-    if (loginMode === 'sms' && !hasBitBrowser && (platform !== 'douyin' || accountType !== 'mobile'))
+    if (
+      loginMode === 'sms' &&
+      !hasBitBrowser &&
+      (platform !== 'douyin' || accountType !== 'mobile')
+    )
       throw new Error('短信登录请填写手机号；邮箱账号请选择邮箱密码登录');
     if (loginMode === 'sms' && password)
       throw new Error('免密浏览器态/短信登录不保存密码，请在浏览器窗口中完成登录');

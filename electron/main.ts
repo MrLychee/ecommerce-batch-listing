@@ -1773,17 +1773,15 @@ else {
           purpose: 'image',
         });
       });
-      handler(
-        'category:listProfiles',
-        (filter?: { platform?: PlatformId; shopId?: string }) =>
-          categoryAdaptation.list(
-            filter
-              ? {
-                  ...(filter.platform ? { platform: normalizePlatform(filter.platform) } : {}),
-                  ...(filter.shopId ? { shopId: String(filter.shopId) } : {}),
-                }
-              : undefined,
-          ),
+      handler('category:listProfiles', (filter?: { platform?: PlatformId; shopId?: string }) =>
+        categoryAdaptation.list(
+          filter
+            ? {
+                ...(filter.platform ? { platform: normalizePlatform(filter.platform) } : {}),
+                ...(filter.shopId ? { shopId: String(filter.shopId) } : {}),
+              }
+            : undefined,
+        ),
       );
       handler(
         'category:deleteProfile',
@@ -2018,9 +2016,13 @@ else {
           const task = input?.taskId
             ? store.all<Task>('tasks').find((t) => t.id === String(input.taskId))
             : undefined;
-          const shop = task ? store.all<Shop>('shops').find((s) => s.id === task.shopId) : undefined;
+          const shop = task
+            ? store.all<Shop>('shops').find((s) => s.id === task.shopId)
+            : undefined;
           const platform = normalizePlatform(input?.platform || shop?.platform || 'pdd');
-          const catPath = String(input?.categoryPath || task?.productSnapshot?.category || '').trim();
+          const catPath = String(
+            input?.categoryPath || task?.productSnapshot?.category || '',
+          ).trim();
           const profile = catPath
             ? categoryAdaptation.find(platform, shop?.id || '', catPath)
             : undefined;
@@ -2040,7 +2042,10 @@ else {
         const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
         const saveRes = await dialog.showSaveDialog(window!, {
           title: '导出脱敏诊断包（JSON）',
-          defaultPath: path.join(app.getPath('downloads'), `diagnostic-${bundle.platform || 'app'}-${ts}.json`),
+          defaultPath: path.join(
+            app.getPath('downloads'),
+            `diagnostic-${bundle.platform || 'app'}-${ts}.json`,
+          ),
           filters: [{ name: 'JSON', extensions: ['json'] }],
         });
         if (saveRes.canceled || !saveRes.filePath) return { canceled: true };

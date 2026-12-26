@@ -64,7 +64,7 @@ export class ShopService {
     if (loginMode === 'sms' && !hasBitBrowser && (platform !== 'douyin' || accountType !== 'mobile'))
       throw new Error('短信登录请填写手机号；邮箱账号请选择邮箱密码登录');
     if (loginMode === 'sms' && password)
-      throw new Error('免密/短信浏览器态登录不保存密码，请在浏览器窗口中完成登录');
+      throw new Error('免密浏览器态/短信登录不保存密码，请在浏览器窗口中完成登录');
     const name = resolveShopName(
       raw.name,
       account,

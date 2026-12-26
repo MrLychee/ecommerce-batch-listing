@@ -5,13 +5,6 @@ import type { BrowserBridge } from '../browser-bridge';
 import type { ExecutionContext } from '../execution';
 import { ExecutionError } from '../execution';
 import type { CategoryPropertySpec, Product, Shop, Task } from '../../src/types';
-import type { CategoryAdaptationStore } from '../category-adaptation';
-import {
-  applyCachedCategoryDefaults,
-  findMissingOrInvalidAttributes,
-  mapCategoryAttributesWithAgent,
-  type AttributeMapperModelClient,
-} from '../category-agent-mapper';
 import { DOUYIN_MODEL_DEFAULTS } from './douyin-model-template';
 import {
   DOUYIN_PROFILE_DEFAULTS,
@@ -770,11 +763,6 @@ export function extractDouyinCategorySchema(schema: DySchema): CategoryPropertyS
   return out.sort((a, b) => Number(b.required) - Number(a.required));
 }
 
-export type DouyinApiDraftDeps = {
-  adaptationStore?: CategoryAdaptationStore;
-  getModelClient?: () => Promise<AttributeMapperModelClient | null>;
-};
-
 /** 仅把当前抖店 Schema 真实存在的属性合并进商品属性，避免混入拼多多固定字段引发跳过提示噪音。 */
 export function mergeAdaptedDouyinAttributes(
   derived: Record<string, string>,
@@ -801,7 +789,6 @@ export class DouyinApiDraft {
     private bridge: BrowserBridge,
     private directory: string,
     private checkIdentity: () => Promise<void>,
-    private deps?: DouyinApiDraftDeps,
     private categoryAgent?: CategoryAttributeAgent,
   ) {}
 

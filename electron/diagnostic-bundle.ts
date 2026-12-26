@@ -148,6 +148,7 @@ export async function uploadDiagnosticBundle(
   const signal = AbortSignal.timeout(deps.timeoutMs ?? 15_000);
   const resp = await fetchFn(url, {
     method: 'POST',
+    redirect: 'error',
     signal,
     headers: {
       'Content-Type': 'application/json',

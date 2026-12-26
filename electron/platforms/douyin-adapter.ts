@@ -56,7 +56,7 @@ import {
   type DyCategoryState,
   type DyPageFacts,
 } from './douyin-page-scripts';
-import { DouyinApiDraft, type DouyinApiDraftDeps } from './douyin-api-draft';
+import { DouyinApiDraft } from './douyin-api-draft';
 import type { CategoryAttributeAgent } from '../category-attribute-agent';
 import { loadDouyinProfile } from './douyin-profile';
 import { writeStoreFields, writeStoreSkus, type SpecDim } from './douyin-store-sku';
@@ -110,7 +110,6 @@ export class DouyinAdapter implements PlatformAdapter {
   constructor(
     private readonly userDataDirectory: string,
     private readonly decrypt: (shop: Shop) => Promise<string>,
-    private readonly apiDraftDeps?: DouyinApiDraftDeps,
     private readonly categoryAgent?: CategoryAttributeAgent,
   ) {}
 
@@ -123,7 +122,7 @@ export class DouyinAdapter implements PlatformAdapter {
       bridge,
       this.userDataDirectory,
       () => this.checkIdentity(bridge, shop),
-      this.apiDraftDeps,
+      this.categoryAgent,
     ).probeCategorySchema(shop, category);
   }
 
@@ -198,7 +197,6 @@ export class DouyinAdapter implements PlatformAdapter {
         bridge,
         this.userDataDirectory,
         () => this.checkIdentity(bridge, shop),
-        this.apiDraftDeps,
         this.categoryAgent,
       ).execute(task, shop, context);
       // DouyinApiDraft 只负责保存/读回；任务状态必须在这里收尾，

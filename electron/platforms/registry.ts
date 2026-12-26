@@ -1,5 +1,4 @@
 import { PddAdapter } from './pdd-adapter';
-import type { PddApiDraftDeps } from './pdd-api-draft';
 import { TaobaoAdapter } from './taobao-adapter';
 import { DouyinAdapter } from './douyin-adapter';
 import { requireEnabledPlatform, platformMeta, type PlatformId } from '../../src/platforms';
@@ -68,7 +67,6 @@ export class PlatformRegistry {
   constructor(
     private readonly userDataDirectory: string,
     private readonly decrypt: (shop: Shop) => Promise<string>,
-    private readonly pddDraftDeps?: PddApiDraftDeps,
     private readonly categoryAgent?: CategoryAttributeAgent,
   ) {
     this.runtimes = {
@@ -96,7 +94,6 @@ export class PlatformRegistry {
       const douyin = new DouyinAdapter(
         this.userDataDirectory,
         this.decrypt,
-        this.pddDraftDeps,
         this.categoryAgent,
       );
       return {
@@ -116,7 +113,6 @@ export class PlatformRegistry {
     const pdd = new PddAdapter(
       this.userDataDirectory,
       this.decrypt,
-      this.pddDraftDeps,
       this.categoryAgent,
     );
     return {

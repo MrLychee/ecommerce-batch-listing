@@ -85,6 +85,45 @@ function classifyAspect(width: number, height: number): ScannedFolderImage['aspe
   return 'landscape';
 }
 
+const FORBIDDEN_PATH_SEGMENTS = new Set([
+  'windows',
+  'system32',
+  'program files',
+  'program files (x86)',
+  'programdata',
+  'appdata',
+  '.ssh',
+  '.git',
+  '.gemini',
+  '.aws',
+  '.gnupg',
+]);
+
+/** 路径安全护栏：拒绝盘符根目录与系统/敏感配置目录，防止提示词注入或误填导致越权扫描。 */
+export function assertSafeMediaFolder(resolvedRoot: string): void {
+  const normalized = path.resolve(String(resolvedRoot || '').trim());
+  const parsed = path.parse(normalized);
+  if (normalized === parsed.root) {
+    throw new Error('安全限制：不允许直接扫描磁盘根目录，请选择具体的商品素材文件夹');
+  }
+  const segments = normalized
+    .slice(parsed.root.length)
+    .split(/[\\/]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const isWindowsTemp =
+    segments.includes('appdata') &&
+    segments.includes('local') &&
+    segments.includes('temp');
+  if (
+    segments.some(
+      (seg) => FORBIDDEN_PATH_SEGMENTS.has(seg) && !(seg === 'appdata' && isWindowsTemp),
+    )
+  ) {
+    throw new Error('安全限制：不允许扫描系统目录或敏感配置目录，请选择业务商品素材文件夹');
+  }
+}
+
 /**
  * 第一层（0 Token）：安全扫描本地目录（最多 2 层子目录、最多 60 张有效图），
  * 自动过滤损坏图/过小图标、按 SHA-256 去重并计算像素比例与路径弱提示。
@@ -92,6 +131,7 @@ function classifyAspect(width: number, height: number): ScannedFolderImage['aspe
 export async function scanFolderImages(folderPath: string): Promise<FolderScanSummary> {
   const resolvedRoot = path.resolve(String(folderPath || '').trim());
   if (!resolvedRoot) throw new Error('请提供要整理的本地素材文件夹路径');
+  assertSafeMediaFolder(resolvedRoot);
 
   let stat;
   try {

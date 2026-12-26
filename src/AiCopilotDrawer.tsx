@@ -65,6 +65,7 @@ export function AiCopilotDrawer({
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [runningActionKey, setRunningActionKey] = useState('');
+  const requestSeqRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -166,6 +167,7 @@ export function AiCopilotDrawer({
     setDraft('');
     setAttached([]);
     setBusy(true);
+    const reqId = ++requestSeqRef.current;
 
     try {
       const apiMessages: CopilotChatMessage[] = nextHistory
@@ -180,6 +182,7 @@ export function AiCopilotDrawer({
         messages: apiMessages,
         ...(attachedAssets.length ? { attachedAssets } : {}),
       });
+      if (requestSeqRef.current !== reqId) return;
       setMessages((prev) => [
         ...prev,
         {
@@ -192,6 +195,7 @@ export function AiCopilotDrawer({
         },
       ]);
     } catch (e) {
+      if (requestSeqRef.current !== reqId) return;
       setMessages((prev) => [
         ...prev,
         {
@@ -202,8 +206,14 @@ export function AiCopilotDrawer({
         },
       ]);
     } finally {
-      setBusy(false);
+      if (requestSeqRef.current === reqId) setBusy(false);
     }
+  };
+
+  const cancelPending = () => {
+    requestSeqRef.current += 1;
+    setBusy(false);
+    onNotice('已取消当前等待，可重新输入指令');
   };
 
   const runAction = async (card: CopilotActionCard, key: string) => {
@@ -531,15 +541,27 @@ export function AiCopilotDrawer({
                 }
               }}
             />
-            <button
-              type="submit"
-              className="button primary copilot-send-btn"
-              disabled={busy || !draft.trim()}
-              aria-label="发送"
-            >
-              <Send size={14} strokeWidth={1.75} />
-              发送
-            </button>
+            {busy ? (
+              <button
+                type="button"
+                className="button copilot-send-btn"
+                onClick={cancelPending}
+                aria-label="停止等待"
+              >
+                <X size={14} strokeWidth={1.75} />
+                停止
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="button primary copilot-send-btn"
+                disabled={!draft.trim()}
+                aria-label="发送"
+              >
+                <Send size={14} strokeWidth={1.75} />
+                发送
+              </button>
+            )}
           </div>
         </form>
       </aside>

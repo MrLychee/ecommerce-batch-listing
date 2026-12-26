@@ -6,6 +6,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 
 const {
+  assertSafeMediaFolder,
   organizeFolderImages,
   scanFolderImages,
 } = require('../dist-electron/electron/folder-asset-organizer');
@@ -40,6 +41,14 @@ function makePng(width, height, seedByte = 1) {
   const idat = zlib.deflateSync(Buffer.from([0, seedByte, seedByte, seedByte]));
   return Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
 }
+
+test('assertSafeMediaFolder 拒绝盘符根目录与系统/敏感配置目录，防止越权扫描', () => {
+  assert.throws(() => assertSafeMediaFolder('C:\\'), /磁盘根目录/);
+  assert.throws(() => assertSafeMediaFolder('C:\\Windows\\System32'), /敏感配置目录|系统目录/);
+  assert.throws(() => assertSafeMediaFolder('C:\\Users\\Administrator\\.ssh'), /敏感配置目录|系统目录/);
+  assert.throws(() => assertSafeMediaFolder('C:\\Users\\Administrator\\AppData\\Roaming'), /敏感配置目录|系统目录/);
+  assert.doesNotThrow(() => assertSafeMediaFolder('D:\\新品素材\\羽绒服01'));
+});
 
 test('scanFolderImages 0 Token 本地初筛：自动过滤小图标、坏文件并按 SHA-256 去重', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folder-scan-'));

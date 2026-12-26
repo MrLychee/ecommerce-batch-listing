@@ -525,10 +525,6 @@ else {
       const platforms = new PlatformRegistry(
         app.getPath('userData'),
         decryptShopPassword,
-        {
-          adaptationStore: categoryAdaptation,
-          getModelClient: getAgentModelClient,
-        },
         categoryAgent,
       );
       /** 资料上记的店铺 → 店铺记录；解析规则见 pickShop（支持店铺 ID，名称归一化，同名报歧义）。 */

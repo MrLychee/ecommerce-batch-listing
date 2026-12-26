@@ -6,13 +6,6 @@ import { validateLocalImageFiles } from '../importer';
 import { isRecord, pddCategoryLeaf, pddCategorySegments } from './pdd-page-scripts';
 import { PDD_ANCHOR_READ, PDD_LOGIN_MATCH } from './pdd-identity';
 import type { CategoryPropertySpec, Product, Shop, Task, BackendCheck } from '../../src/types';
-import type { CategoryAdaptationStore } from '../category-adaptation';
-import {
-  applyCachedCategoryDefaults,
-  findMissingOrInvalidAttributes,
-  mapCategoryAttributesWithAgent,
-  type AttributeMapperModelClient,
-} from '../category-agent-mapper';
 import { rimDiameterLabel } from '../../src/pdd-rim';
 import {
   type CategoryAttributeAgent,
@@ -1526,11 +1519,6 @@ export function apiSkuMatches(
   return true;
 }
 
-export type PddApiDraftDeps = {
-  adaptationStore?: CategoryAdaptationStore;
-  getModelClient?: () => Promise<AttributeMapperModelClient | null>;
-};
-
 export function applyAdaptedPddProduct(
   p: Product,
   template: Row,
@@ -1589,7 +1577,6 @@ export class PddApiDraft {
     private bridge: BrowserBridge,
     private directory: string,
     private checkIdentity: () => Promise<void>,
-    private deps?: PddApiDraftDeps,
     private categoryAgent?: CategoryAttributeAgent,
   ) {}
 

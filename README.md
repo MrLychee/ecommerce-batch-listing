@@ -108,18 +108,6 @@
 
 ---
 
-## 请作者喝杯咖啡
-
-如果 **电商批量上架助手** 帮你的店铺省下了大量做图、整理规格和逐店铺货的时间，欢迎点个 **Star ⭐**，也可以请作者喝杯咖啡，支持项目持续维护与适配更多平台和类目：
-
-<p align="center">
-  <img src="docs/assets/alipay-coffee.jpg" width="200" alt="支付宝赞赏码 · 请作者喝杯咖啡">
-  <br>
-  <sub>打开支付宝扫一扫，请作者喝杯咖啡 ☕（完全自愿，感谢支持！）</sub>
-</p>
-
----
-
 <a name="类目覆盖现状"></a>
 
 ## 平台与类目覆盖
@@ -215,6 +203,18 @@ pnpm build          # 生产构建
   <br>
   <sub>扫码添加微信，备注「上架助手 · 类目适配」（联系时请附经营平台、类目路径与规格示例）</sub><br>
   <a href="mailto:suhmyh@foxmail.com">suhmyh@foxmail.com</a> · <a href="https://xxm222.github.io/ecommerce-batch-listing/#contact">咨询类目适配服务</a>
+</p>
+
+---
+
+## 请作者喝杯咖啡
+
+如果 **电商批量上架助手** 帮你的店铺省下了大量做图、整理规格和逐店铺货的时间，欢迎点个 **Star ⭐**，也可以请作者喝杯咖啡，支持项目持续维护与适配更多平台和类目：
+
+<p align="center">
+  <img src="docs/assets/alipay-coffee.jpg" width="200" alt="支付宝赞赏码 · 请作者喝杯咖啡">
+  <br>
+  <sub>打开支付宝扫一扫，请作者喝杯咖啡 ☕（完全自愿，感谢支持！）</sub>
 </p>
 
 ---

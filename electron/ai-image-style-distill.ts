@@ -240,6 +240,25 @@ export function parseDistilledStyleReply(
   };
 }
 
+/**
+ * 当 Gemini 渠道配置的是生图专用模型（如 gemini-2.5-flash-image-preview / imagen-*）时，
+ * 视觉蒸馏优先自动切换至同 Key 的旗舰视觉模型（gemini-2.5-flash），若中转站未开通则回退原模型。
+ */
+export function resolveGeminiVisionModel(configuredModel: string): {
+  primary: string;
+  fallback?: string;
+} {
+  const clean = String(configuredModel || '').replace(/^models\//, '').trim();
+  if (!clean) return { primary: 'gemini-2.5-flash' };
+  if (/imagen/i.test(clean)) {
+    return { primary: 'gemini-2.5-flash' };
+  }
+  if (/-image\b/i.test(clean)) {
+    return { primary: 'gemini-2.5-flash', fallback: clean };
+  }
+  return { primary: clean };
+}
+
 /** 调用视觉模型对参考图片做「结构化去主体、留风格」蒸馏。 */
 export async function distillStyleFromImage(
   input: {
@@ -264,31 +283,36 @@ export async function distillStyleFromImage(
 
   if (input.backend.kind === 'gemini') {
     const base = input.backend.baseUrl.replace(/\/+$/, '');
-    const modelPath = input.backend.model.startsWith('models/')
-      ? input.backend.model
-      : `models/${input.backend.model}`;
-    const resp = await fetchFn(`${base}/${modelPath}:generateContent`, {
-      method: 'POST',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': input.backend.apiKey,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: `${systemPrompt}\n\n${userText}` },
-              { inlineData: { mimeType: input.mimeType, data: b64 } },
-            ],
-          },
-        ],
-        generationConfig: {
-          responseModalities: ['TEXT'],
+    const { primary, fallback } = resolveGeminiVisionModel(input.backend.model);
+    const callGemini = async (modelName: string) => {
+      const modelPath = modelName.startsWith('models/') ? modelName : `models/${modelName}`;
+      return fetchFn(`${base}/${modelPath}:generateContent`, {
+        method: 'POST',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': input.backend.apiKey,
         },
-      }),
-    });
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: `${systemPrompt}\n\n${userText}` },
+                { inlineData: { mimeType: input.mimeType, data: b64 } },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseModalities: ['TEXT'],
+          },
+        }),
+      });
+    };
+    let resp = await callGemini(primary);
+    if (!resp.ok && (resp.status === 400 || resp.status === 404) && fallback && fallback !== primary) {
+      resp = await callGemini(fallback);
+    }
     if (!resp.ok) {
       throw new Error(`风格蒸馏请求失败（Gemini HTTP ${resp.status}）`);
     }
@@ -478,27 +502,32 @@ export async function distillProductSuiteFromImages(
 
   if (input.backend.kind === 'gemini') {
     const base = input.backend.baseUrl.replace(/\/+$/, '');
-    const modelPath = input.backend.model.startsWith('models/')
-      ? input.backend.model
-      : `models/${input.backend.model}`;
+    const { primary, fallback } = resolveGeminiVisionModel(input.backend.model);
     const parts: Record<string, unknown>[] = [
       { text: `${SUITE_DISTILL_SYSTEM_PROMPT}\n\n${userText}` },
       ...selected.map((img) => ({
         inlineData: { mimeType: img.mimeType, data: img.bytes.toString('base64') },
       })),
     ];
-    const resp = await fetchFn(`${base}/${modelPath}:generateContent`, {
-      method: 'POST',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': input.backend.apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig: { responseModalities: ['TEXT'] },
-      }),
-    });
+    const callGeminiSuite = async (modelName: string) => {
+      const modelPath = modelName.startsWith('models/') ? modelName : `models/${modelName}`;
+      return fetchFn(`${base}/${modelPath}:generateContent`, {
+        method: 'POST',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': input.backend.apiKey,
+        },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: { responseModalities: ['TEXT'] },
+        }),
+      });
+    };
+    let resp = await callGeminiSuite(primary);
+    if (!resp.ok && (resp.status === 400 || resp.status === 404) && fallback && fallback !== primary) {
+      resp = await callGeminiSuite(fallback);
+    }
     if (!resp.ok) {
       throw new Error(`整套套图蒸馏请求失败（Gemini HTTP ${resp.status}）`);
     }

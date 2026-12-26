@@ -7,6 +7,7 @@ const {
   parseDistilledSuiteReply,
   distillProductSuiteFromImages,
   buildDualReferencePrompt,
+  resolveGeminiVisionModel,
 } = require('../dist-electron/electron/ai-image-style-distill');
 
 const TINY_PNG = Buffer.from(
@@ -231,4 +232,71 @@ test('parseDistilledSuiteReply 与 distillProductSuiteFromImages 支持多图整
   );
   assert.equal(res.name, '男装极简爆款套图');
   assert.equal(res.slots.length, 2);
+});
+
+test('resolveGeminiVisionModel 自动将生图专用模型切换至 gemini-2.5-flash 蒸馏，并在 404 时优雅回退', async () => {
+  assert.deepEqual(resolveGeminiVisionModel('gemini-2.5-flash-image-preview'), {
+    primary: 'gemini-2.5-flash',
+    fallback: 'gemini-2.5-flash-image-preview',
+  });
+  assert.deepEqual(resolveGeminiVisionModel('imagen-3.0-generate-002'), {
+    primary: 'gemini-2.5-flash',
+  });
+  assert.deepEqual(resolveGeminiVisionModel('gemini-2.5-pro'), {
+    primary: 'gemini-2.5-pro',
+  });
+
+  const calledUrls = [];
+  const res = await distillStyleFromImage(
+    {
+      backend: {
+        kind: 'gemini',
+        baseUrl: 'https://relay.example.com/v1beta',
+        model: 'gemini-2.5-flash-image-preview',
+        apiKey: 'AIza-demo',
+      },
+      imageBytes: Buffer.from([1, 2, 3]),
+      mimeType: 'image/jpeg',
+      slotKind: 'hero',
+    },
+    {
+      fetch: async (url) => {
+        calledUrls.push(url);
+        if (url.includes('models/gemini-2.5-flash:generateContent')) {
+          return { ok: false, status: 404 };
+        }
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        text: JSON.stringify({
+                          name: '回退棚拍首图',
+                          visualAnchors: ['居中75%'],
+                          lighting: '左侧柔光',
+                          backdrop: '浅灰石材',
+                          palette: ['米白'],
+                          layoutZone: '四周留白',
+                          strippedEntities: [],
+                        }),
+                      },
+                    ],
+                  },
+                },
+              ],
+            };
+          },
+        };
+      },
+    },
+  );
+  assert.equal(calledUrls.length, 2);
+  assert.match(calledUrls[0], /models\/gemini-2\.5-flash:generateContent/);
+  assert.match(calledUrls[1], /models\/gemini-2\.5-flash-image-preview:generateContent/);
+  assert.equal(res.name, '回退棚拍首图');
 });

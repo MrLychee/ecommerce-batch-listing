@@ -1772,6 +1772,36 @@ else {
           };
         },
         probeAndAdaptCategory,
+        getVisionBackend: async () => {
+          try {
+            const settings = await aiImageConfig.getSettings();
+            const active = settings.presets.find((p) => p.id === settings.activeId);
+            const geminiPreset =
+              (active?.protocol === 'gemini' && active.keySaved ? active : undefined) ||
+              settings.presets.find((p) => p.protocol === 'gemini' && p.keySaved);
+            if (geminiPreset) {
+              const creds = await aiImageConfig.resolveCredentials(geminiPreset.id);
+              return {
+                kind: 'gemini',
+                baseUrl: creds.baseUrl,
+                model: creds.model,
+                apiKey: creds.apiKey,
+              };
+            }
+          } catch {
+            // 回退到设置页的 Agent 多模态模型
+          }
+          const row = store.setting<{ baseUrl?: string; model?: string }>('agent');
+          if (!row?.value?.baseUrl || !row?.value?.model || !row.secret) return null;
+          const apiKey = await decryptSettingSecret(row.secret);
+          return {
+            kind: 'openai_chat',
+            baseUrl: row.value.baseUrl,
+            model: row.value.model,
+            apiKey,
+          };
+        },
+        importImageFiles: (filePaths) => aiImageService.importImageFiles(filePaths),
       });
       handler(
         'category:probeAndAdapt',
@@ -1805,6 +1835,14 @@ else {
         },
         true,
       );
+      handler('copilot:pickFolder', async () => {
+        const selected = await dialog.showOpenDialog(window!, {
+          title: '选择要智能整理的商品素材文件夹',
+          properties: ['openDirectory'],
+        });
+        if (selected.canceled || !selected.filePaths.length) return null;
+        return selected.filePaths[0];
+      });
       handler('category:exportTemplate', async (profileId: string) => {
         const profile = categoryAdaptation.list().find((p) => p.id === String(profileId || ''));
         if (!profile) throw new Error('找不到对应的类目适配档案');

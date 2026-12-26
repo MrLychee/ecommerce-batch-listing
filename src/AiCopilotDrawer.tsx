@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
+  FolderOpen,
   ImagePlus,
   LoaderCircle,
   Play,
@@ -76,6 +77,23 @@ export function AiCopilotDrawer({
   }, [messages, busy]);
 
   if (!open) return null;
+
+  const handlePickFolder = async () => {
+    if (busy) return;
+    try {
+      const folder = await window.desktop.copilotPickFolder();
+      if (!folder) return;
+      setDraft((prev) => {
+        const clean = prev.trim();
+        return clean
+          ? `${clean}\n素材文件夹路径：${folder}`
+          : `帮我智能看图整理这个文件夹里的杂乱图片，自动分出主图/详情/SKU色图并按对应店铺类目建品：${folder}`;
+      });
+      inputRef.current?.focus();
+    } catch (e) {
+      onNotice(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const handlePickImages = async (role: 'main' | 'detail') => {
     if (busy) return;
@@ -334,6 +352,16 @@ export function AiCopilotDrawer({
           }}
         >
           <div className="copilot-attach-bar">
+            <button
+              type="button"
+              className="copilot-attach-btn"
+              disabled={busy}
+              onClick={() => void handlePickFolder()}
+              title="选择本地杂乱素材文件夹，由 AI 自动去重、看图分主图/详情/SKU图并建品"
+            >
+              <FolderOpen size={13} strokeWidth={1.75} />
+              选素材文件夹
+            </button>
             <button
               type="button"
               className="copilot-attach-btn"

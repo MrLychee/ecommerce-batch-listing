@@ -840,6 +840,7 @@ export interface DesktopApi {
     productId: string;
     shopId: string;
   }): Promise<{ workspace: Workspace; taskIds: string[] }>;
+  copilotPickFolder(): Promise<string | null>;
   aiImagePickRefImages(): Promise<Asset[] | null>;
   aiImageImportRefPaths(files: File[]): Promise<Asset[]>;
   aiImagePickLocalResult(): Promise<Asset | null>;

@@ -2,6 +2,8 @@ import type { Store } from './store';
 import type { CategoryAdaptationStore } from './category-adaptation';
 import type { ModelMessage, ModelReply } from './model-client';
 import { sanitizeProducts } from './product-service';
+import { organizeFolderImages } from './folder-asset-organizer';
+import type { DistillVisionBackend } from './ai-image-style-distill';
 import {
   DOUYIN_TEMPLATE_FORMAT,
   newProduct,
@@ -46,6 +48,8 @@ export type CopilotServiceDeps = {
     mappedCount: number;
     unresolved: { name: string; reason: string }[];
   }>;
+  getVisionBackend?: () => Promise<DistillVisionBackend | null>;
+  importImageFiles?: (filePaths: string[]) => Promise<Asset[]>;
 };
 
 const TOOL_LABELS: Record<string, string> = {
@@ -53,6 +57,7 @@ const TOOL_LABELS: Record<string, string> = {
   inspect_failed_task: '排查失败任务详情',
   list_category_profiles: '查看类目适配档案',
   probe_and_adapt_category: '探测并适配类目',
+  organize_folder_assets: '智能看图整理素材目录',
   create_product_from_brief: '按店铺类目建品入库',
   patch_product_attributes: '补齐本地商品属性',
   propose_create_draft_task: '生成新建存草稿确认卡',
@@ -104,6 +109,34 @@ const COPILOT_TOOLS = [
           sampleTitle: { type: 'string', description: '可选，示例商品标题，用于辅助推断属性默认值' },
         },
         required: ['shopId', 'category'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'organize_folder_assets',
+      description:
+        '扫描用户提供的本地素材文件夹路径（哪怕图片全无命名/杂乱），自动去重、过滤过小垃圾图，优先调用视觉大模型「看图」自动选出首图、排好主图轮播顺序、排好详情图顺序、识别颜色 SKU 图并反推标题/类目/属性；若同时提供了 shopId，会自动按该店铺类目建品入库并弹出「一键存草稿」确认卡。',
+      parameters: {
+        type: 'object',
+        properties: {
+          folderPath: { type: 'string', description: '本地素材文件夹绝对路径' },
+          shopId: {
+            type: 'string',
+            description: '可选，目标店铺 ID；提供后会自动按该店铺类目建品并弹出存草稿确认卡',
+          },
+          title: { type: 'string', description: '可选，指定商品标题；留空则使用看图推断的标题草稿' },
+          category: { type: 'string', description: '可选，指定目标类目；留空则使用看图推断的类目' },
+          groupPrice: { type: 'string', description: '可选，默认售价（元），默认「99」' },
+          stock: { type: 'string', description: '可选，默认库存，默认「100」' },
+          autoCreateProduct: {
+            type: 'boolean',
+            description: '提供 shopId 时是否自动建品入库，默认 true',
+          },
+        },
+        required: ['folderPath'],
         additionalProperties: false,
       },
     },
@@ -501,6 +534,194 @@ export class CopilotService {
             .map((p) => ({ name: p.name, controlType: p.controlType, options: p.options.slice(0, 12) })),
           mappedDefaults: res.profile.defaultValues,
           unresolved: res.unresolved,
+        },
+      };
+    }
+
+    if (name === 'organize_folder_assets') {
+      const folderPath = String(args.folderPath || '').trim();
+      if (!folderPath) throw new Error('请提供要整理的本地素材文件夹路径');
+      const visionBackend = this.deps.getVisionBackend
+        ? await this.deps.getVisionBackend().catch(() => null)
+        : null;
+      const organized = await organizeFolderImages(folderPath, { visionBackend });
+
+      // 若指定了目标店铺且开启自动建品，则导入分好类的图片并自动适配类目建品入库
+      const shopId = String(args.shopId || '').trim();
+      const shouldCreate = Boolean(shopId) && args.autoCreateProduct !== false;
+      let createdInfo: Record<string, unknown> | undefined;
+
+      if (shouldCreate) {
+        const shop = shops.find((s) => s.id === shopId);
+        if (!shop) throw new Error(`找不到目标店铺（shopId=${shopId}）`);
+        if (!this.deps.importImageFiles) {
+          throw new Error('当前环境不支持导入本地图片文件');
+        }
+        const uniquePaths = Array.from(
+          new Set([
+            ...organized.main.map((i) => i.filePath),
+            ...organized.detail.map((i) => i.filePath),
+            ...organized.skuColors.map((s) => s.image.filePath),
+          ]),
+        );
+        const importedAssets = uniquePaths.length
+          ? await this.deps.importImageFiles(uniquePaths)
+          : [];
+        const assetByPath = new Map<string, Asset>();
+        uniquePaths.forEach((fp, idx) => {
+          if (importedAssets[idx]) assetByPath.set(fp, importedAssets[idx]);
+        });
+
+        const platform = (shop.platform || 'pdd') as PlatformId;
+        const title = String(args.title || '').trim() || organized.titleDraft;
+        const rawCategory = String(args.category || '').trim() || organized.categoryHint;
+        let profile = rawCategory
+          ? this.deps.adaptationStore.find(platform, shop.id, rawCategory)
+          : undefined;
+        let adaptNote = profile ? '已命中本地类目适配缓存' : '';
+        if (!profile && rawCategory && (platform === 'pdd' || platform === 'douyin')) {
+          try {
+            const adapted = await this.deps.probeAndAdaptCategory({
+              shopId: shop.id,
+              category: rawCategory,
+              sampleTitle: title,
+              useAgent: true,
+            });
+            profile = adapted.profile;
+            adaptNote = `已自动探测并适配类目（补齐 ${adapted.mappedCount} 项）`;
+          } catch (err) {
+            adaptNote = `类目在线探测未完成（${err instanceof Error ? err.message : String(err)}）`;
+          }
+        }
+
+        const draft = newProduct();
+        draft.source = 'AI助手目录整理';
+        draft.expectedShop = shop.name;
+        draft.shopId = shop.id;
+        draft.templateFormat =
+          platform === 'taobao'
+            ? TAOBAO_TEMPLATE_FORMAT
+            : platform === 'douyin'
+              ? DOUYIN_TEMPLATE_FORMAT
+              : '运营模板 v3';
+        draft.code = `AI-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+        draft.title = title;
+        draft.category = profile?.categoryPath || rawCategory;
+        draft.brand = profile?.defaultValues?.['品牌'] || '无品牌';
+        draft.freight = profile?.freightTemplates?.[0] || '';
+        draft.shipping = profile?.shippingDefault || '48小时内发货';
+
+        const defaultPrice = String(args.groupPrice || '99').trim() || '99';
+        const defaultStock = String(args.stock || '100').trim() || '100';
+        const usedAssets: Asset[] = [];
+
+        organized.main.forEach((img, idx) => {
+          const asset = assetByPath.get(img.filePath);
+          if (!asset) return;
+          const key = `main_${idx + 1}_${asset.name || `${asset.id}.jpg`}`;
+          draft.images[key] = asset;
+          draft.main.push(key);
+          usedAssets.push(asset);
+        });
+        organized.detail.forEach((img, idx) => {
+          const asset = assetByPath.get(img.filePath);
+          if (!asset) return;
+          const key = `detail_${idx + 1}_${asset.name || `${asset.id}.jpg`}`;
+          draft.images[key] = asset;
+          draft.detail.push(key);
+          usedAssets.push(asset);
+        });
+
+        if (organized.skuColors.length > 0) {
+          draft.skus = organized.skuColors.map((sc, idx) => {
+            const asset = assetByPath.get(sc.image.filePath);
+            let skuImgKey: string | undefined;
+            if (asset) {
+              skuImgKey = `sku_${idx + 1}_${asset.name || `${asset.id}.jpg`}`;
+              draft.images[skuImgKey] = asset;
+              usedAssets.push(asset);
+            }
+            return {
+              spec: sc.color,
+              group: defaultPrice,
+              single: defaultPrice,
+              stock: defaultStock,
+              ...(skuImgKey ? { image: skuImgKey } : {}),
+            };
+          });
+        } else {
+          draft.skus = [
+            { spec: '默认规格', group: defaultPrice, single: defaultPrice, stock: defaultStock },
+          ];
+        }
+
+        if (platform === 'pdd' && !draft.reference) {
+          const pNum = Number(defaultPrice);
+          if (Number.isFinite(pNum) && pNum > 0) {
+            draft.reference = String(Math.max(Math.ceil(pNum * 1.5), Math.ceil(pNum) + 1));
+          }
+        }
+
+        const mergedAttrs = new Map<string, { value: string; required: boolean }>();
+        for (const [k, v] of Object.entries(organized.inferredAttributes || {})) {
+          mergedAttrs.set(k, { value: v, required: false });
+        }
+        for (const spec of profile?.properties || []) {
+          const defVal = profile?.defaultValues?.[spec.name];
+          if (defVal) mergedAttrs.set(spec.name, { value: defVal, required: spec.required });
+        }
+        draft.attributes = [...mergedAttrs.entries()].map(([attrName, info]) => ({
+          name: attrName,
+          value: info.value,
+          required: info.required,
+        }));
+
+        const [sanitized] = sanitizeProducts(this.deps.store, [draft], usedAssets);
+        this.deps.store.saveProducts([sanitized], usedAssets);
+        const remainingIssues = problems(sanitized, platform);
+
+        if (profile) {
+          pushAction({
+            kind: 'export_category_excel',
+            label: `导出「${profile.categoryPath.split('>').at(-1)?.trim() || profile.categoryPath}」专属 Excel`,
+            profileId: profile.id,
+            categoryPath: profile.categoryPath,
+          });
+        }
+        pushAction({
+          kind: 'create_and_start_draft',
+          label: `确认推送「${sanitized.code}」到「${shop.name}」存草稿`,
+          productId: sanitized.id,
+          productCode: sanitized.code,
+          shopId: shop.id,
+          shopName: shop.name,
+        });
+        createdInfo = {
+          productId: sanitized.id,
+          productCode: sanitized.code,
+          category: sanitized.category,
+          freight: sanitized.freight,
+          skuCount: sanitized.skus.length,
+          adaptNote,
+          remainingIssues,
+        };
+      }
+
+      return {
+        summary: `${organized.usedVision ? '视觉看图' : '尺寸规则'}整理完成：主图 ${organized.main.length} 张 · 详情 ${organized.detail.length} 张 · 颜色SKU ${organized.skuColors.length} 个${organized.stats.duplicateCount ? ` · 去重 ${organized.stats.duplicateCount} 张` : ''}`,
+        data: {
+          usedVision: organized.usedVision,
+          visionNotice: organized.visionNotice,
+          stats: organized.stats,
+          titleDraft: organized.titleDraft,
+          categoryHint: organized.categoryHint,
+          sellingPoints: organized.sellingPoints,
+          inferredAttributes: organized.inferredAttributes,
+          mainFiles: organized.main.map((i, idx) => ({ order: idx + 1, file: i.relPath, size: `${i.width}×${i.height}` })),
+          detailFiles: organized.detail.map((i, idx) => ({ order: idx + 1, file: i.relPath, size: `${i.width}×${i.height}` })),
+          skuColors: organized.skuColors.map((s) => ({ color: s.color, file: s.image.relPath })),
+          discarded: organized.discarded.map((d) => ({ file: d.image.relPath, reason: d.reason })),
+          ...(createdInfo ? { createdProduct: createdInfo } : {}),
         },
       };
     }

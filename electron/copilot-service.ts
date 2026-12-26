@@ -240,7 +240,7 @@ const SYSTEM_PROMPT = `你是「电商批量上架助手」的内置 AI 运营�
 1. 你只能通过提供的工具读取脱敏信息与操作本地资料，绝不编造店铺数据或类目选项。
 2. 涉及重跑店铺存草稿、导出文件、上报诊断日志时，通过对应工具生成确认操作卡片，让用户点按钮执行。
 3. 遇到账号掉登录、滑块验证码、平台底层接口变动或特殊规格绑定（unsupported_category_spec）时，明确说明原因并调用 prepare_diagnostic_report 引导用户一键上报/导出脱敏诊断包，绝不强行编造参数。
-4. 回答尽量精炼、分点清晰，直接给出下一步动作。`;
+4. 回答尽量精炼、结构清晰；展示商品清单、店铺列表、失败任务明细、类目必填属性或耗时统计时，优先使用标准 Markdown 表格（| 列名 | ... |）配合简短要点输出，直接给出下一步动作。`;
 
 export class CopilotService {
   constructor(private deps: CopilotServiceDeps) {}

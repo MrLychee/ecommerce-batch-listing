@@ -13,6 +13,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { CopilotMarkdown } from './CopilotMarkdown';
 import type {
   Asset,
   CopilotActionCard,
@@ -273,7 +274,13 @@ export function AiCopilotDrawer({
                   </div>
                 ) : null}
 
-                <div className="copilot-bubble">{m.content}</div>
+                <div className="copilot-bubble">
+                  {m.role === 'assistant' && !m.error ? (
+                    <CopilotMarkdown content={m.content} />
+                  ) : (
+                    m.content
+                  )}
+                </div>
 
                 {m.actions && m.actions.length > 0 ? (
                   <div className="copilot-actions">

@@ -655,10 +655,19 @@ export type CopilotActionCard =
       label: string;
     };
 
+export type CopilotMediaPreview = {
+  title: string;
+  usedVision: boolean;
+  main: { url: string; name: string }[];
+  detail: { url: string; name: string }[];
+  skuColors: { color: string; url: string }[];
+};
+
 export type CopilotChatResponse = {
   reply: string;
   toolLogs: CopilotToolLog[];
   actions: CopilotActionCard[];
+  mediaPreview?: CopilotMediaPreview;
   usedModel?: string;
 };
 
@@ -841,6 +850,9 @@ export interface DesktopApi {
     shopId: string;
   }): Promise<{ workspace: Workspace; taskIds: string[] }>;
   copilotPickFolder(): Promise<string | null>;
+  copilotResolveDroppedPaths(
+    files: File[] | FileList,
+  ): Promise<{ folders: string[]; imageAssets: Asset[] }>;
   aiImagePickRefImages(): Promise<Asset[] | null>;
   aiImageImportRefPaths(files: File[]): Promise<Asset[]>;
   aiImagePickLocalResult(): Promise<Asset | null>;

@@ -146,6 +146,18 @@ const api: DesktopApi = {
   copilotChat: (input) => call('copilot:chat', input),
   copilotCreateAndStartTask: (input) => call('copilot:createAndStartTask', input),
   copilotPickFolder: () => call('copilot:pickFolder'),
+  copilotResolveDroppedPaths: (files) => {
+    const paths = Array.from(files || [])
+      .map((file) => {
+        try {
+          return webUtils.getPathForFile(file);
+        } catch {
+          return '';
+        }
+      })
+      .filter(Boolean);
+    return call('copilot:resolveDroppedPaths', paths);
+  },
   aiImagePickRefImages: () => call('aiImage:pickRefImages'),
   aiImageImportRefPaths: (files) => {
     const paths = Array.from(files || [])

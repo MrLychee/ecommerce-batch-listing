@@ -20,6 +20,7 @@ import type {
   CopilotActionCard,
   CopilotAttachedAsset,
   CopilotChatMessage,
+  CopilotMediaPreview,
   CopilotToolLog,
   PlatformId,
 } from './types';
@@ -30,6 +31,7 @@ type UiMessage = {
   content: string;
   toolLogs?: CopilotToolLog[];
   actions?: CopilotActionCard[];
+  mediaPreview?: CopilotMediaPreview;
   error?: boolean;
 };
 
@@ -60,6 +62,7 @@ export function AiCopilotDrawer({
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [attached, setAttached] = useState<(Asset & { role: 'main' | 'detail' })[]>([]);
+  const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [runningActionKey, setRunningActionKey] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -77,6 +80,38 @@ export function AiCopilotDrawer({
   }, [messages, busy]);
 
   if (!open) return null;
+
+  const handleDropFiles = async (files: FileList | null) => {
+    if (!files?.length || busy) return;
+    try {
+      const resolved = await window.desktop.copilotResolveDroppedPaths(files);
+      if (resolved.folders.length) {
+        const folder = resolved.folders[0];
+        setDraft((prev) => {
+          const clean = prev.trim();
+          return clean
+            ? `${clean}\n素材文件夹路径：${folder}`
+            : `帮我智能看图整理这个文件夹里的杂乱图片，自动分出主图/详情/SKU色图并按对应店铺类目建品：${folder}`;
+        });
+        onNotice(`已识别拖入文件夹：${folder}`);
+      }
+      if (resolved.imageAssets.length) {
+        setAttached((prev) => {
+          const next = [...prev];
+          for (const a of resolved.imageAssets) {
+            if (!next.some((x) => x.id === a.id)) {
+              next.push({ ...a, role: a.height / Math.max(1, a.width) >= 1.5 ? 'detail' : 'main' });
+            }
+          }
+          return next.slice(0, 15);
+        });
+        onNotice(`已附带 ${resolved.imageAssets.length} 张拖入图片`);
+      }
+      inputRef.current?.focus();
+    } catch (e) {
+      onNotice(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const handlePickFolder = async () => {
     if (busy) return;
@@ -153,6 +188,7 @@ export function AiCopilotDrawer({
           content: res.reply,
           toolLogs: res.toolLogs,
           actions: res.actions,
+          mediaPreview: res.mediaPreview,
         },
       ]);
     } catch (e) {
@@ -202,21 +238,40 @@ export function AiCopilotDrawer({
   };
 
   return (
-    <div className="copilot-backdrop" onClick={onClose}>
-      <aside
-        className="copilot-drawer"
-        role="dialog"
-        aria-label="AI 运营助手"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header className="copilot-head">
+    <aside
+      className={`copilot-drawer copilot-docked ${dragOver ? 'dragover' : ''}`}
+      role="complementary"
+      aria-label="AI 运营助手"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          if (!dragOver) setDragOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        void handleDropFiles(e.dataTransfer.files);
+      }}
+    >
+      {dragOver ? (
+        <div className="copilot-drop-overlay">
+          <FolderOpen size={24} strokeWidth={1.75} />
+          <strong>松手即可导入素材文件夹或商品图片</strong>
+          <span>支持直接拖入杂乱图片文件夹，AI 自动看图分类排序</span>
+        </div>
+      ) : null}
+      <header className="copilot-head">
           <div className="copilot-head-title">
             <span className="copilot-badge-icon">
               <Sparkles size={15} strokeWidth={1.75} />
             </span>
             <div>
               <strong>AI 运营助手</strong>
-              <span>受控工具副驾驶 · 只存草稿不越权</span>
+              <span>分屏副驾驶 · Ctrl+K 切换 · 可拖入文件夹</span>
             </div>
           </div>
           <div className="button-group">
@@ -299,6 +354,62 @@ export function AiCopilotDrawer({
                     m.content
                   )}
                 </div>
+
+                {m.mediaPreview ? (
+                  <div className="copilot-media-card">
+                    <div className="copilot-media-head">
+                      <strong>{m.mediaPreview.title}</strong>
+                      <span>
+                        {m.mediaPreview.usedVision ? '视觉看图排序' : '像素规则归类'}
+                      </span>
+                    </div>
+                    {m.mediaPreview.main.length > 0 ? (
+                      <div className="copilot-media-group">
+                        <span className="copilot-media-label">
+                          主图（{m.mediaPreview.main.length} 张 · 第 1 张为首图）
+                        </span>
+                        <div className="copilot-media-strip">
+                          {m.mediaPreview.main.map((img, idx) => (
+                            <div key={`m_${idx}`} className="copilot-media-thumb">
+                              <img src={img.url} alt={img.name} />
+                              <em>{idx === 0 ? '首图' : `主${idx + 1}`}</em>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                    {m.mediaPreview.detail.length > 0 ? (
+                      <div className="copilot-media-group">
+                        <span className="copilot-media-label">
+                          详情图（{m.mediaPreview.detail.length} 张）
+                        </span>
+                        <div className="copilot-media-strip">
+                          {m.mediaPreview.detail.map((img, idx) => (
+                            <div key={`d_${idx}`} className="copilot-media-thumb">
+                              <img src={img.url} alt={img.name} />
+                              <em>详{idx + 1}</em>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                    {m.mediaPreview.skuColors.length > 0 ? (
+                      <div className="copilot-media-group">
+                        <span className="copilot-media-label">
+                          颜色 SKU 图（{m.mediaPreview.skuColors.length} 色）
+                        </span>
+                        <div className="copilot-media-strip">
+                          {m.mediaPreview.skuColors.map((sc, idx) => (
+                            <div key={`s_${idx}`} className="copilot-media-thumb">
+                              <img src={sc.url} alt={sc.color} />
+                              <em>{sc.color}</em>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {m.actions && m.actions.length > 0 ? (
                   <div className="copilot-actions">
@@ -432,6 +543,5 @@ export function AiCopilotDrawer({
           </div>
         </form>
       </aside>
-    </div>
   );
 }

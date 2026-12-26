@@ -17,6 +17,7 @@ import type {
   CopilotAttachedAsset,
   CopilotChatMessage,
   CopilotChatResponse,
+  CopilotMediaPreview,
   CopilotToolLog,
   PlatformId,
   Product,
@@ -323,9 +324,13 @@ export class CopilotService {
     ];
     const toolLogs: CopilotToolLog[] = [];
     const actions: CopilotActionCard[] = [];
+    let mediaPreview: CopilotMediaPreview | undefined;
     const pushAction = (card: CopilotActionCard) => {
       const key = JSON.stringify(card);
       if (!actions.some((a) => JSON.stringify(a) === key)) actions.push(card);
+    };
+    const setMediaPreview = (preview: CopilotMediaPreview) => {
+      mediaPreview = preview;
     };
 
     const MAX_ROUNDS = 4;
@@ -343,6 +348,7 @@ export class CopilotService {
           reply: String(msg.content || '').trim() || '已完成处理，请查看上方工具执行记录。',
           toolLogs,
           actions,
+          ...(mediaPreview ? { mediaPreview } : {}),
           usedModel: client.modelName,
         };
       }
@@ -363,7 +369,13 @@ export class CopilotService {
           args = {};
         }
         try {
-          const out = await this.executeTool(name, args, pushAction, attachedAssets);
+          const out = await this.executeTool(
+            name,
+            args,
+            pushAction,
+            attachedAssets,
+            setMediaPreview,
+          );
           toolLogs.push({ name, label, ok: true, summary: out.summary });
           conversation.push({
             role: 'tool',
@@ -386,6 +398,7 @@ export class CopilotService {
       reply: '已完成工具调用，请查看下方可执行操作卡片或继续告诉我你的需求。',
       toolLogs,
       actions,
+      ...(mediaPreview ? { mediaPreview } : {}),
       usedModel: client.modelName,
     };
   }
@@ -395,6 +408,7 @@ export class CopilotService {
     args: Record<string, unknown>,
     pushAction: (card: CopilotActionCard) => void,
     attachedAssets: CopilotAttachedAsset[] = [],
+    setMediaPreview?: (preview: CopilotMediaPreview) => void,
   ): Promise<{ summary: string; data: unknown }> {
     const shops = this.deps.store.all<Shop>('shops');
     const products = this.deps.store.all<Product>('products');
@@ -705,6 +719,27 @@ export class CopilotService {
           adaptNote,
           remainingIssues,
         };
+        setMediaPreview?.({
+          title: sanitized.title,
+          usedVision: organized.usedVision,
+          main: sanitized.main
+            .map((k) => sanitized.images[k])
+            .filter((a): a is Asset => Boolean(a))
+            .slice(0, 6)
+            .map((a) => ({ url: a.url, name: a.name })),
+          detail: sanitized.detail
+            .map((k) => sanitized.images[k])
+            .filter((a): a is Asset => Boolean(a))
+            .slice(0, 6)
+            .map((a) => ({ url: a.url, name: a.name })),
+          skuColors: organized.skuColors
+            .map((sc) => {
+              const a = assetByPath.get(sc.image.filePath);
+              return a ? { color: sc.color, url: a.url } : null;
+            })
+            .filter((x): x is { color: string; url: string } => Boolean(x))
+            .slice(0, 6),
+        });
       }
 
       return {

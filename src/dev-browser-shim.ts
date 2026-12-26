@@ -642,6 +642,7 @@ export function installDevBrowserShim(): void {
       taskIds: [`dev-task-${Date.now()}`],
     }),
     copilotPickFolder: async () => 'D:\\示例素材文件夹',
+    copilotResolveDroppedPaths: async () => ({ folders: [], imageAssets: [] }),
     aiImagePickRefImages: async () => {
       const asset: Asset = {
         id: `dev-ref-${Date.now()}`,

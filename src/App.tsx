@@ -235,6 +235,17 @@ export default function App() {
     setBrowserSetup(true);
     void checkBrowser();
   };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCopilotOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const acceptWorkspace = (incoming: Workspace) =>
     setData((previous) => mergeWorkspace(previous, incoming, latestUpdates.current));
   const refresh = async () => {
@@ -1377,6 +1388,7 @@ export default function App() {
             <ShopManagement
               shops={data.shops}
               selectedId={activeShopId}
+              bitStatus={bitStatus}
               onSelect={setActiveShopId}
               onAdd={(platform) => {
                 setNewShopPlatform(platform);
@@ -1391,6 +1403,8 @@ export default function App() {
                 if (shop.id === activeShopId) setActiveShopId(next.shops[0]?.id ?? '');
                 setNotice(`已删除店铺「${shop.name}」`);
               }}
+              onWorkspaceUpdated={acceptWorkspace}
+              onNotice={setNotice}
               disabled={!!fatal || loading || running}
             />
           ) : null}
@@ -1458,19 +1472,6 @@ export default function App() {
           </span>
         </footer>
       </div>
-      {loginShop ? (
-        <ShopLogin
-          shop={loginShop}
-          onClose={() => setLoginShop(null)}
-          onEdit={() => {
-            setShopEditor(loginShop);
-            setLoginShop(null);
-          }}
-          onBrowserSetup={showBrowserSetup}
-          onVerified={() => void refresh()}
-        />
-      ) : null}
-      {agentSettings ? <AgentSettings onClose={() => setAgentSettings(false)} /> : null}
       <AiCopilotDrawer
         open={copilotOpen}
         onClose={() => setCopilotOpen(false)}
@@ -1488,6 +1489,19 @@ export default function App() {
         }}
         onNotice={setNotice}
       />
+      {loginShop ? (
+        <ShopLogin
+          shop={loginShop}
+          onClose={() => setLoginShop(null)}
+          onEdit={() => {
+            setShopEditor(loginShop);
+            setLoginShop(null);
+          }}
+          onBrowserSetup={showBrowserSetup}
+          onVerified={() => void refresh()}
+        />
+      ) : null}
+      {agentSettings ? <AgentSettings onClose={() => setAgentSettings(false)} /> : null}
       {diagnosticCtx ? (
         <DiagnosticReportModal
           taskId={diagnosticCtx.taskId}

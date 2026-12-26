@@ -8529,6 +8529,191 @@ button.collection-thumbnail:hover {
   flex-direction: column;
 }
 
+.copilot-docked {
+  position: relative;
+  flex: none;
+  width: 420px;
+  max-width: 42vw;
+  height: 100vh;
+  box-shadow: -4px 0 18px rgba(15, 23, 42, 0.05);
+  z-index: 20;
+}
+
+.copilot-docked.dragover {
+  border-left: 2px solid var(--accent, #2563eb);
+}
+
+.copilot-drop-overlay {
+  position: absolute;
+  inset: 12px;
+  z-index: 30;
+  border-radius: 12px;
+  border: 2px dashed var(--accent, #2563eb);
+  background: rgba(239, 246, 255, 0.94);
+  color: #1d4ed8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  padding: 20px;
+  pointer-events: none;
+}
+
+.copilot-drop-overlay span {
+  font-size: 12px;
+  color: #3b82f6;
+}
+
+.copilot-media-card {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: #ffffff;
+  display: grid;
+  gap: 8px;
+}
+
+.copilot-media-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.copilot-media-head strong {
+  font-size: 12.5px;
+  color: var(--ink-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copilot-media-head span {
+  flex: none;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.copilot-media-group {
+  display: grid;
+  gap: 4px;
+}
+
+.copilot-media-label {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.copilot-media-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.copilot-media-thumb {
+  position: relative;
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  background: #f8fafc;
+}
+
+.copilot-media-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.copilot-media-thumb em {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  font-style: normal;
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+  background: rgba(15, 23, 42, 0.68);
+  color: #ffffff;
+}
+
+.bit-import-list {
+  display: grid;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.bit-import-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.bit-import-row.checked {
+  border-color: var(--accent, #2563eb);
+  background: #eff6ff;
+}
+
+.bit-import-row.bound {
+  opacity: 0.65;
+  background: #f8fafc;
+  cursor: default;
+}
+
+.bit-import-seq {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--ink-3);
+  min-width: 28px;
+}
+
+.bit-import-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.bit-import-info strong {
+  font-size: 13px;
+  color: var(--ink-1);
+}
+
+.bit-import-info small {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.bit-import-tag {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.bit-import-tag.ok {
+  background: #ecfdf5;
+  color: #047857;
+}
+
 .copilot-head {
   display: flex;
   align-items: center;

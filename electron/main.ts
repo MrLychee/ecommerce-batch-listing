@@ -1843,6 +1843,25 @@ else {
         if (selected.canceled || !selected.filePaths.length) return null;
         return selected.filePaths[0];
       });
+      handler('copilot:resolveDroppedPaths', async (paths: unknown) => {
+        if (!Array.isArray(paths)) return { folders: [], imageAssets: [] };
+        const folders: string[] = [];
+        const imagePaths: string[] = [];
+        for (const raw of paths) {
+          if (typeof raw !== 'string' || !raw.trim()) continue;
+          try {
+            const st = fs.statSync(raw);
+            if (st.isDirectory()) folders.push(raw);
+            else if (st.isFile() && /\.(png|jpe?g|webp)$/i.test(raw)) imagePaths.push(raw);
+          } catch {
+            // 忽略无效路径
+          }
+        }
+        const imageAssets = imagePaths.length
+          ? await aiImageService.importImageFiles(imagePaths.slice(0, 10))
+          : [];
+        return { folders: folders.slice(0, 3), imageAssets };
+      });
       handler('category:exportTemplate', async (profileId: string) => {
         const profile = categoryAdaptation.list().find((p) => p.id === String(profileId || ''));
         if (!profile) throw new Error('找不到对应的类目适配档案');

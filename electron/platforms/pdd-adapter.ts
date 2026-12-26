@@ -38,6 +38,7 @@ import {
   apiCategory,
   type PddApiDraftDeps,
 } from './pdd-api-draft';
+import type { CategoryAttributeAgent } from '../category-attribute-agent';
 import { ExecutionError, type ExecutionContext } from '../execution';
 import type { Product, Shop, Task, TaskStep, BackendCheck, ShopLoginEvent } from '../../src/types';
 import type { LoginPageFacts, PageFacts, PageRecovery, RecoveryResult } from '../agent-service';
@@ -205,6 +206,7 @@ export class PddAdapter {
     private directory: string,
     private decrypt: (shop: Shop) => Promise<string>,
     private apiDraftDeps?: PddApiDraftDeps,
+    private categoryAgent?: CategoryAttributeAgent,
   ) {}
 
   async probeCategorySchema(shop: Shop, category: string) {
@@ -831,11 +833,8 @@ export class PddAdapter {
           this.directory,
           () => this.checkIdentity(shop),
           this.apiDraftDeps,
-        ).execute(
-          t,
-          shop,
-          context,
-        );
+          this.categoryAgent,
+        ).execute(t, shop, context);
         return;
       } catch (error) {
         if (

@@ -14,6 +14,12 @@ import {
   type AttributeMapperModelClient,
 } from '../category-agent-mapper';
 import { rimDiameterLabel } from '../../src/pdd-rim';
+import {
+  type CategoryAttributeAgent,
+  type CategoryRecipe,
+  applyCategoryRecipe,
+  schemaFieldsFromPdd,
+} from '../category-attribute-agent';
 
 type Row = Record<string, unknown>;
 type Category = { id: number; ids: number[]; cats: { cat_id: number; cat_name: string }[] };
@@ -1525,12 +1531,66 @@ export type PddApiDraftDeps = {
   getModelClient?: () => Promise<AttributeMapperModelClient | null>;
 };
 
+export function applyAdaptedPddProduct(
+  p: Product,
+  template: Row,
+  resolvedAttrs: Record<string, string>,
+  recipe?: CategoryRecipe,
+): Product {
+  const { all: props } = collectTemplateProperties(template);
+  const validNames = new Set(
+    props.flatMap((x) => [String(x.name_alias || ''), String(x.name || '')]).filter(Boolean),
+  );
+  const aliases = recipe?.fieldAliases || {};
+
+  const resolveLegacy = (label: string, original: string): string => {
+    if (!original) return '';
+    if (validNames.has(label)) return resolvedAttrs[label] || original;
+    if (aliases[label] && validNames.has(aliases[label])) return '';
+    return original;
+  };
+
+  const material = resolveLegacy('材质', p.material);
+  const audience = resolveLegacy('适用人群', p.audience);
+  const foldable = resolveLegacy('是否可折叠', p.foldable);
+  const reserved = new Set(['品牌', '材质', '适用人群', '是否可折叠']);
+
+  const mergedAttrs: NonNullable<Product['attributes']> = [];
+  const seen = new Set<string>();
+  for (const attr of p.attributes || []) {
+    if (!attr?.name) continue;
+    if (!validNames.has(attr.name) && aliases[attr.name] && validNames.has(aliases[attr.name])) {
+      continue;
+    }
+    const nextVal = resolvedAttrs[attr.name] ?? attr.value;
+    if (nextVal) {
+      mergedAttrs.push({ ...attr, value: nextVal });
+      seen.add(attr.name);
+    }
+  }
+  for (const [name, value] of Object.entries(resolvedAttrs)) {
+    if (!value || reserved.has(name) || seen.has(name)) continue;
+    if (validNames.has(name)) {
+      mergedAttrs.push({ name, value, required: false });
+      seen.add(name);
+    }
+  }
+  return {
+    ...p,
+    material,
+    audience,
+    foldable,
+    attributes: mergedAttrs,
+  };
+}
+
 export class PddApiDraft {
   constructor(
     private bridge: BrowserBridge,
     private directory: string,
     private checkIdentity: () => Promise<void>,
     private deps?: PddApiDraftDeps,
+    private categoryAgent?: CategoryAttributeAgent,
   ) {}
 
   /** 只读探测拼多多店铺目标类目的属性 Schema 与可用运费模板（不分配草稿编号、不写任何店铺数据）。 */
@@ -1693,10 +1753,7 @@ export class PddApiDraft {
       rows(initial.sku, '初始规格').length
     )
       changed('原编号已有商品资料，未覆盖；请核对原API任务');
-    const categoryPath = category.cats.map((c) => c.cat_name).join(' > ') || p.category;
-    let workingProduct: Product = p;
-    let extractedSpecs: CategoryPropertySpec[] = [];
-    const { template, properties, specModule } = await context.step(
+    const { template, properties, specModule, adaptedRecipe, adaptedProduct } = await context.step(
       'API映射基本资料与类目属性',
       async () => {
         const template = record(
@@ -1708,79 +1765,46 @@ export class PddApiDraft {
           '类目模板',
         );
         const specModule = parseSpecModule(template, t.goodsId);
-        extractedSpecs = extractPddCategorySchema(template);
-
-        // 1) 优先复用本地已验证的类目适配缓存（0 Token）
-        const cached = this.deps?.adaptationStore?.find('pdd', shop.id, categoryPath);
-        if (cached?.defaultValues && Object.keys(cached.defaultValues).length) {
-          const applied = applyCachedCategoryDefaults(
-            workingProduct,
-            extractedSpecs,
-            cached.defaultValues,
-          );
-          if (Object.keys(applied.applied).length) {
-            workingProduct = applied.product;
+        let effectiveProduct = p;
+        let candidateRecipe: CategoryRecipe | undefined;
+        if (this.categoryAgent) {
+          const adapted = await this.categoryAgent.resolveForCategory({
+            platform: 'pdd',
+            categoryKey: String(category.id),
+            categoryPath: p.category || String(category.id),
+            schemaFields: schemaFieldsFromPdd(template),
+            product: p,
+            log: (message) => context.patch({}, message),
+          });
+          candidateRecipe = adapted.recipe;
+          if (adapted.usedAgent || adapted.appliedRules.length) {
+            effectiveProduct = applyAdaptedPddProduct(
+              p,
+              template,
+              adapted.attributes,
+              adapted.recipe,
+            );
+          }
+          if (adapted.missingManualRequired.length) {
             context.patch(
               {},
-              `已从本地类目档案自动补齐必填属性：${Object.keys(applied.applied).join('、')}`,
+              `类目必填合规项未自动编造，请人工补充：${adapted.missingManualRequired.join('、')}`,
             );
           }
         }
-
-        // 2) 若仍缺失必填类目属性且配置了 Agent 模型，在后台合法选项白名单内语义补齐
-        const stillMissing = findMissingOrInvalidAttributes(workingProduct, extractedSpecs);
-        if (stillMissing.length && this.deps?.getModelClient) {
-          try {
-            const client = await this.deps.getModelClient();
-            if (client) {
-              const mapped = await mapCategoryAttributesWithAgent({
-                product: workingProduct,
-                categoryPath,
-                missingSpecs: stillMissing,
-                modelClient: client,
-              });
-              const mappedKeys = Object.keys(mapped.mappings);
-              if (mappedKeys.length) {
-                workingProduct = {
-                  ...workingProduct,
-                  attributes: [
-                    ...(workingProduct.attributes || []).filter(
-                      (a) => !mappedKeys.includes(a.name.trim()),
-                    ),
-                    ...mappedKeys.map((name) => ({
-                      name,
-                      value: mapped.mappings[name],
-                      required: true,
-                    })),
-                  ],
-                };
-                context.patch({}, `Agent 已自动补齐类目必填属性：${mappedKeys.join('、')}`);
-                this.deps.adaptationStore?.upsert({
-                  platform: 'pdd',
-                  shopId: shop.id,
-                  shopName: shop.name,
-                  categoryPath,
-                  catId: category.id,
-                  freightTemplates: workingProduct.freight ? [workingProduct.freight] : [],
-                  shippingDefault: workingProduct.shipping || '48小时内发货',
-                  properties: extractedSpecs,
-                  defaultValues: mapped.mappings,
-                  source: 'agent',
-                });
-              }
-            }
-          } catch {
-            // Agent 补齐失败时不吞掉后续确定性属性校验错误
-          }
-        }
-
         const properties = await resolveDynamicProperties(
-          workingProduct,
+          effectiveProduct,
           template,
           category.id,
           request,
         );
-        return { template, properties, specModule };
+        return {
+          template,
+          properties,
+          specModule,
+          adaptedRecipe: candidateRecipe,
+          adaptedProduct: effectiveProduct,
+        };
       },
       'basic',
     );
@@ -2222,9 +2246,17 @@ export class PddApiDraft {
       },
       'save',
     );
-    await this.readback(t, shop, context);
+    await this.readback(t, shop, context, adaptedProduct);
+    if (adaptedRecipe) {
+      this.categoryAgent?.markVerified('pdd', String(category.id), adaptedRecipe);
+    }
   }
-  private async readback(t: Task, shop: Shop, context: ExecutionContext) {
+  private async readback(
+    t: Task,
+    shop: Shop,
+    context: ExecutionContext,
+    expectedProductOverride?: Product,
+  ) {
     const p = t.productSnapshot,
       state = t.apiDraft;
     if (
@@ -2259,7 +2291,17 @@ export class PddApiDraft {
           '保存属性',
         );
         const rich = record(await request(DECORATION + 'query/V2', ids), '保存详情');
-        const expected = apiProperties(p, template);
+        let expectedProduct = expectedProductOverride || p;
+        if (!expectedProductOverride && this.categoryAgent) {
+          const cachedRecipe = this.categoryAgent.getStore().get('pdd', String(state.categoryId));
+          if (cachedRecipe?.status === 'active') {
+            const local = applyCategoryRecipe(p, schemaFieldsFromPdd(template), cachedRecipe);
+            if (local.appliedRules.length) {
+              expectedProduct = applyAdaptedPddProduct(p, template, local.attributes, cachedRecipe);
+            }
+          }
+        }
+        const expected = apiProperties(expectedProduct, template);
         const { all: props } = collectTemplateProperties(template);
         const attrs = expected.every((x) =>
           props.some(

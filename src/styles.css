@@ -3289,8 +3289,114 @@ textarea {
   gap: 12px;
 }
 .agent-auto-settings h3,
-.agent-operations h3 {
+.agent-operations h3,
+.agent-recipes h3 {
   font-size: 14px;
+}
+.agent-recipes {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.agent-recipes-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.agent-recipes-head p,
+.agent-recipes-empty {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.agent-recipe-list {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+.agent-recipe-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.agent-recipe-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.agent-recipe-info {
+  min-width: 0;
+  flex: 1;
+}
+.agent-recipe-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+}
+.agent-recipe-platform,
+.agent-recipe-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.agent-recipe-badge.ok {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 35%, transparent);
+}
+.agent-recipe-badge.verified {
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+.agent-recipe-badge.candidate {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 40%, transparent);
+}
+.agent-recipe-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.agent-recipe-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.agent-recipe-status-btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.agent-recipe-pending-tip {
+  font-size: 11px;
+  color: var(--amber);
+  padding: 0 4px;
+}
+.agent-recipe-detail {
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+  display: grid;
+  gap: 6px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.agent-recipe-detail strong {
+  color: var(--ink);
+  font-weight: 500;
 }
 .agent-settings {
   max-height: 65dvh;

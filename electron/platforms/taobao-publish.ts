@@ -17,6 +17,12 @@ import path from 'node:path';
 import { BrowserBridge, delay } from '../browser-bridge';
 import { ExecutionError, type ExecutionContext } from '../execution';
 import type { Product, Shop, Task, TaskStep } from '../../src/types';
+import {
+  type CategoryAttributeAgent,
+  type CategoryRecipe,
+  computeSchemaHash,
+  schemaFieldsFromTaobao,
+} from '../category-attribute-agent';
 
 // ─────────────────────────── 常量 ───────────────────────────
 
@@ -627,6 +633,8 @@ export type TaobaoPublishDeps = {
   guard(): void;
   /** 只上报后端检查结果，不抛错；由流程自己决定哪些问题必须中断。 */
   check(key: string, status: 'passed' | 'failed' | 'not_applicable', message: string): void;
+  /** 可选：仅在首次遇到新类目或属性变化时介入的类目属性 Agent。 */
+  categoryAgent?: CategoryAttributeAgent;
 };
 
 /** 每个阶段名对应的 TaskStep，用于进度展示。 */
@@ -644,6 +652,58 @@ const STAGES: Record<string, TaskStep> = {
   提交保存草稿: 'save',
   读回草稿: 'draft_list',
 };
+
+/** 为淘宝类目规则生成稳定的缓存键：未填类目路径时用页面属性结构指纹隔离，避免不同类目共用 unknown 污染。 */
+export function resolveTaobaoCategoryKey(category: string | undefined, schemaHash: string): string {
+  const leaf = (category || '')
+    .split(/\s*>\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .pop();
+  return leaf || `schema:${schemaHash}`;
+}
+
+export type TaobaoPageAttributeField = {
+  id: string;
+  label: string;
+  value: string;
+  hasSelect?: boolean;
+  options?: string[];
+};
+
+/**
+ * 仅在需要新类目适配时展开淘宝页面上的下拉框，读取完整可选项供 Agent 判断（已正式启用类目不触发）。
+ * 优先探测必填字段，最多探测 20 个下拉框以控制页面耗时；单个失败静默跳过，不中断主流程。
+ */
+export async function probeTaobaoFieldOptions(
+  fields: TaobaoPageAttributeField[],
+  driver: {
+    openAndReadOptions(fieldId: string): Promise<string[]>;
+    closeOverlays(): Promise<void>;
+  },
+  maxFields = 20,
+): Promise<TaobaoPageAttributeField[]> {
+  const cloned = fields.map((f) => ({ ...f }));
+  const candidates = cloned
+    .filter((f) => f.hasSelect && !(f.options && f.options.length))
+    .sort((a, b) => (/[*＊]/.test(b.label) ? 1 : 0) - (/[*＊]/.test(a.label) ? 1 : 0))
+    .slice(0, maxFields);
+
+  for (const field of candidates) {
+    try {
+      const options = await driver.openAndReadOptions(field.id);
+      const unique = [
+        ...new Set((options || []).map((o) => String(o || '').trim()).filter(Boolean)),
+      ];
+      if (unique.length) field.options = unique.slice(0, 60);
+    } catch {
+      // 单个异步/特殊下拉未能展开时不阻塞整单
+    } finally {
+      await driver.closeOverlays().catch(() => undefined);
+    }
+  }
+  return cloned;
+}
 
 export class TaobaoPublish {
   constructor(private deps: TaobaoPublishDeps) {}
@@ -800,6 +860,27 @@ export class TaobaoPublish {
       if (error instanceof ExecutionError && error.code === 'page_timeout') return false;
       throw error;
     }
+  }
+
+  /** 打开某个 Select 并读取当前可见的下拉可选项文本列表（用于新类目首次探测）。 */
+  private async openAndReadSelectOptions(fieldId: string): Promise<string[]> {
+    const trigger = `[...document.querySelectorAll('#sell-field-${fieldId} .next-select-trigger')].filter(shown).pop()`;
+    const markTrigger = () =>
+      script(
+        `const e=${trigger};if(!e)return '';e.setAttribute('__ATTR__','1');return '[__ATTR__]';`,
+      );
+    if (!(await this.softWait(`!!(${trigger})`, 2000))) return [];
+    const triggerSelector = await this.markVisible(markTrigger());
+    await this.clickUntil(
+      markTrigger(),
+      `(() => {const t=document.querySelector(${JSON.stringify(triggerSelector)});return !!t&&t.getAttribute('aria-expanded')==='true';})()`,
+      `${fieldId} 下拉展开`,
+    );
+    await this.softWait(
+      `[...document.querySelectorAll('.options-item')].filter(shown).length>0`,
+      2500,
+    );
+    return await this.bridge.eval<string[]>(TB_VISIBLE_DROPDOWN_OPTIONS);
   }
 
   /** 打开某个 Select 并选中选项；值是否写入以「触发器文本变化」为准。 */
@@ -1127,18 +1208,65 @@ export class TaobaoPublish {
     );
 
     // 6) 类目属性：逐个按「属性名」在页面上找同名字段，再按选项选值。
-    //    类目里没有该选项的值（例如「防水布」在足浴桶类目不存在）就跳过并上报，不猜值。
+    //    遇到未适配新类目时，先展开下拉框采集完整可选项，再交由 CategoryAttributeAgent 生成候选规则。
+    let taobaoCategoryKey = '';
+    let taobaoAdaptedRecipe: CategoryRecipe | undefined;
     await this.deps.step(
       '填写类目属性',
       async () => {
+        const rawFields = await this.bridge.eval<TaobaoPageAttributeField[]>(
+          TB_CATEGORY_ATTRIBUTE_FIELDS,
+        );
+        let fields = rawFields;
         const wanted = taobaoAttributePlan(product);
+        if (this.deps.categoryAgent && fields.length) {
+          const baseSchemaFields = schemaFieldsFromTaobao(fields);
+          const baseSchemaHash = computeSchemaHash(baseSchemaFields);
+          taobaoCategoryKey = resolveTaobaoCategoryKey(product.category, baseSchemaHash);
+          if (
+            this.deps.categoryAgent.needsOptionProbe(
+              'taobao',
+              taobaoCategoryKey,
+              baseSchemaFields,
+              baseSchemaHash,
+            ) &&
+            fields.some((f) => f.hasSelect)
+          ) {
+            this.deps.patch({}, '新类目首次适配：正在读取页面属性下拉可选项…');
+            fields = await probeTaobaoFieldOptions(fields, {
+              openAndReadOptions: (id) => this.openAndReadSelectOptions(id),
+              closeOverlays: () => this.closeOverlays(),
+            });
+          }
+          const schemaFields = schemaFieldsFromTaobao(fields);
+          const adapted = await this.deps.categoryAgent.resolveForCategory({
+            platform: 'taobao',
+            categoryKey: taobaoCategoryKey,
+            categoryPath: product.category || taobaoCategoryKey,
+            schemaFields,
+            schemaHashOverride: baseSchemaHash,
+            product,
+            log: (message) => this.deps.patch({}, message),
+          });
+          taobaoAdaptedRecipe = adapted.recipe;
+          const normalizeName = (value: string) => (value || '').replace(/[\s*＊()（）【】]/g, '');
+          for (const [name, value] of Object.entries(adapted.attributes)) {
+            if (!value) continue;
+            const existing = wanted.find((w) => normalizeName(w.name) === normalizeName(name));
+            if (existing) {
+              if (existing.value !== value) {
+                existing.aliases = [...new Set([existing.value, ...(existing.aliases || [])])];
+                existing.value = value;
+              }
+            } else if (fields.some((f) => normalizeName(f.label) === normalizeName(name))) {
+              wanted.push({ name, value });
+            }
+          }
+        }
         if (!wanted.length) {
           this.check('attributes', 'not_applicable', '商品资料未提供类目属性');
           return;
         }
-        const fields = await this.bridge.eval<{ id: string; label: string; value: string }[]>(
-          TB_CATEGORY_ATTRIBUTE_FIELDS,
-        );
         const filled: string[] = [];
         const missingField: string[] = [];
         const missingOption: string[] = [];
@@ -1441,6 +1569,9 @@ export class TaobaoPublish {
           '提交后未进入成功页',
         );
         this.deps.patch({ goodsId: saved.id, formUrl: saved.url, phase: '已保存草稿' });
+        if (taobaoCategoryKey && taobaoAdaptedRecipe) {
+          this.deps.categoryAgent?.markVerified('taobao', taobaoCategoryKey, taobaoAdaptedRecipe);
+        }
         return { goodsId: saved.id, url: saved.url };
       },
       STAGES['提交保存草稿'],
@@ -2035,13 +2166,21 @@ const markCodeScript = () =>
     `const e=[...document.querySelectorAll('input[name="p-13021751"]')].find(shown);if(!e)return '';e.setAttribute('__ATTR__','1');return '[__ATTR__]';`,
   );
 
-/** 类目属性字段清单：id / 标签 / 当前值。 */
+/** 类目属性字段清单：id / 标签 / 当前值 / 是否为下拉控件。 */
 export const TB_CATEGORY_ATTRIBUTE_FIELDS = script(
   `const text=e=>(e.innerText||e.textContent||'').replace(/\\s+/g,' ').trim();const out=[];` +
     `for(const root of document.querySelectorAll('[id^="sell-field-p-"]')){if(!shown(root))continue;` +
     `const label=text(root.querySelector('.sell-component-info-wrapper-label')||{});if(!label)continue;` +
     `const trigger=[...root.querySelectorAll('.next-select-trigger')].filter(shown).pop();` +
     `const input=[...root.querySelectorAll('input,textarea')].find(e=>shown(e)&&!['checkbox','radio','file','hidden'].includes(e.type));` +
-    `out.push({id:root.id.replace('sell-field-',''),label,value:trigger?text(trigger):(input?input.value:'')});}` +
+    `out.push({id:root.id.replace('sell-field-',''),label,value:trigger?text(trigger):(input?input.value:''),hasSelect:!!trigger});}` +
     `return out;`,
+);
+
+/** 读取当前已展开下拉浮层中的所有可见可选项文本（最多 60 项）。 */
+export const TB_VISIBLE_DROPDOWN_OPTIONS = script(
+  `const out=[];const seen=new Set();` +
+    `for(const e of document.querySelectorAll('.options-item')){if(!shown(e))continue;` +
+    `const v=(e.getAttribute('title')||(e.innerText||'').trim()).replace(/\\s+/g,' ').trim();` +
+    `if(v&&!seen.has(v)){seen.add(v);out.push(v);if(out.length>=60)break;}}return out;`,
 );

@@ -5,6 +5,7 @@ import { DouyinAdapter } from './douyin-adapter';
 import { requireEnabledPlatform, platformMeta, type PlatformId } from '../../src/platforms';
 import type { PlatformAdapter } from '../execution';
 import type { PageFacts, PageRecovery, RecoveryResult } from '../agent-service';
+import type { CategoryAttributeAgent } from '../category-attribute-agent';
 import type {
   CategoryPropertySpec,
   DouyinBrandProbeResult,
@@ -68,6 +69,7 @@ export class PlatformRegistry {
     private readonly userDataDirectory: string,
     private readonly decrypt: (shop: Shop) => Promise<string>,
     private readonly pddDraftDeps?: PddApiDraftDeps,
+    private readonly categoryAgent?: CategoryAttributeAgent,
   ) {
     this.runtimes = {
       pdd: this.createRuntime('pdd'),
@@ -77,7 +79,7 @@ export class PlatformRegistry {
   }
   private createRuntime(platform: PlatformId): PlatformRuntime {
     if (platform === 'taobao') {
-      const taobao = new TaobaoAdapter(this.userDataDirectory, this.decrypt);
+      const taobao = new TaobaoAdapter(this.userDataDirectory, this.decrypt, this.categoryAgent);
       return {
         id: 'taobao',
         portal: platformMeta('taobao').portal,
@@ -91,7 +93,12 @@ export class PlatformRegistry {
       };
     }
     if (platform === 'douyin') {
-      const douyin = new DouyinAdapter(this.userDataDirectory, this.decrypt, this.pddDraftDeps);
+      const douyin = new DouyinAdapter(
+        this.userDataDirectory,
+        this.decrypt,
+        this.pddDraftDeps,
+        this.categoryAgent,
+      );
       return {
         id: 'douyin',
         portal: platformMeta('douyin').portal,
@@ -106,7 +113,12 @@ export class PlatformRegistry {
         probeCategorySchema: (shop, category) => douyin.probeCategorySchema(shop, category),
       };
     }
-    const pdd = new PddAdapter(this.userDataDirectory, this.decrypt, this.pddDraftDeps);
+    const pdd = new PddAdapter(
+      this.userDataDirectory,
+      this.decrypt,
+      this.pddDraftDeps,
+      this.categoryAgent,
+    );
     return {
       id: 'pdd',
       portal: platformMeta('pdd').portal,

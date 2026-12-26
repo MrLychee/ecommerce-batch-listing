@@ -52,6 +52,7 @@ import {
 import { sanitizeProducts, saveCollectedProduct } from './product-service';
 import { ShopService } from './shop-service';
 import { AgentService } from './agent-service';
+import { CategoryAttributeAgent, CategoryRecipeStore } from './category-attribute-agent';
 import { AiImageConfigService } from './ai-image-config';
 import { AiImageService } from './ai-image-service';
 import { probeProviderModels, testProviderConnection } from './ai-image-providers';
@@ -486,10 +487,50 @@ else {
           apiKey,
         });
       };
-      const platforms = new PlatformRegistry(app.getPath('userData'), decryptShopPassword, {
-        adaptationStore: categoryAdaptation,
-        getModelClient: getAgentModelClient,
+      const categoryRecipes = new CategoryRecipeStore(app.getPath('userData'));
+      const categoryAgent = new CategoryAttributeAgent(categoryRecipes, async () => {
+        const row = store.setting<{
+          baseUrl?: string;
+          model?: string;
+          autoAdaptNewCategory?: boolean;
+          autoActivateVerified?: boolean;
+        }>('agent');
+        if (!row?.value?.baseUrl || !row?.value?.model) return null;
+        let apiKey = '';
+        if (row.secret) {
+          try {
+            apiKey = await decryptSettingSecret(row.secret);
+          } catch {
+            return null;
+          }
+        }
+        const local = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/i.test(
+          row.value.baseUrl,
+        );
+        if (!local && !apiKey) return null;
+        return {
+          enabled: row.value.autoAdaptNewCategory ?? true,
+          autoActivateVerified: row.value.autoActivateVerified ?? false,
+          model: row.value.model,
+          apiKey,
+          complete(messages, tools, signal, options) {
+            return new ModelClient({
+              baseUrl: row.value.baseUrl!,
+              model: row.value.model!,
+              apiKey,
+            }).complete(messages, tools, signal, options);
+          },
+        };
       });
+      const platforms = new PlatformRegistry(
+        app.getPath('userData'),
+        decryptShopPassword,
+        {
+          adaptationStore: categoryAdaptation,
+          getModelClient: getAgentModelClient,
+        },
+        categoryAgent,
+      );
       /** 资料上记的店铺 → 店铺记录；解析规则见 pickShop（支持店铺 ID，名称归一化，同名报歧义）。 */
       const productShop = (product: Product): Shop =>
         pickShop(store.all<Shop>('shops'), product.expectedShop);
@@ -514,18 +555,7 @@ else {
             '本机任务状态无法保存，请保留应用数据并检查磁盘空间或文件权限。已尝试保存的商品须先核对原草稿。',
           );
         },
-        (id, remaining) =>
-          agent.handleFailure(
-            id,
-            (id) =>
-              runner.start([
-                id,
-                ...remaining.filter((id) =>
-                  store.all<Task>('tasks').some((t) => t.id === id && t.status === 'prepared'),
-                ),
-              ]),
-            () => !runner.isStopping,
-          ),
+        undefined,
         readMaxConcurrentShops,
       );
       runner.recover();
@@ -1638,6 +1668,78 @@ else {
       handler('agent:save', (input: AgentConfigInput) => agent.save(input), true);
       handler('agent:test', (input: AgentConfigInput) => agent.test(input));
       handler('agent:probeModels', (input: AgentConfigInput) => agent.probeModels(input));
+      handler('categoryRecipes:list', () => categoryRecipes.list());
+      handler(
+        'categoryRecipes:detail',
+        (input: { platform: 'pdd' | 'taobao' | 'douyin'; categoryKey: string }) => {
+          const r = categoryRecipes.get(input.platform, String(input.categoryKey || ''));
+          if (!r) return null;
+          return {
+            platform: r.platform,
+            categoryKey: r.categoryKey,
+            categoryPath: r.categoryPath,
+            status: r.status,
+            fieldAliases: r.fieldAliases,
+            optionAliases: r.optionAliases,
+            extractors: r.extractors,
+            safeDefaults: r.safeDefaults,
+            manualRequired: r.manualRequired,
+          };
+        },
+      );
+      handler(
+        'categoryRecipes:setStatus',
+        (input: {
+          platform: 'pdd' | 'taobao' | 'douyin';
+          categoryKey: string;
+          status: 'verified' | 'active';
+        }) => {
+          const target = input.status === 'active' ? 'active' : 'verified';
+          categoryRecipes.setStatus(input.platform, String(input.categoryKey || ''), target);
+          return categoryRecipes.list();
+        },
+        true,
+      );
+      handler(
+        'categoryRecipes:delete',
+        (input: { platform: 'pdd' | 'taobao' | 'douyin'; categoryKey: string }) => {
+          categoryRecipes.remove(input.platform, String(input.categoryKey || ''));
+          return categoryRecipes.list();
+        },
+        true,
+      );
+      handler(
+        'categoryRecipes:export',
+        async (input: { platform: 'pdd' | 'taobao' | 'douyin'; categoryKey: string }) => {
+          const json = categoryRecipes.exportJson(input.platform, String(input.categoryKey || ''));
+          const safeName = `${input.platform}-${String(input.categoryKey || 'recipe').replace(/[^A-Za-z0-9\u4e00-\u9fa5_-]+/g, '_')}.json`;
+          const pick = await dialog.showSaveDialog({
+            title: '导出类目适配规则',
+            defaultPath: safeName,
+            filters: [{ name: 'JSON 类目规则', extensions: ['json'] }],
+          });
+          if (pick.canceled || !pick.filePath) return null;
+          fs.writeFileSync(pick.filePath, json, 'utf8');
+          return { path: pick.filePath };
+        },
+      );
+      handler('categoryRecipes:import', async () => {
+        const pick = await dialog.showOpenDialog({
+          title: '导入类目适配规则',
+          properties: ['openFile'],
+          filters: [{ name: 'JSON 类目规则', extensions: ['json'] }],
+        });
+        if (pick.canceled || !pick.filePaths?.[0]) return null;
+        const stat = fs.statSync(pick.filePaths[0]);
+        if (stat.size > 512 * 1024) throw new Error('类目规则文件过大（上限 512KB）');
+        const raw = fs.readFileSync(pick.filePaths[0], 'utf8');
+        const saved = categoryRecipes.importJson(raw);
+        const list = categoryRecipes.list();
+        const imported = list.find(
+          (item) => item.platform === saved.platform && item.categoryKey === saved.categoryKey,
+        );
+        return imported ? { imported, list } : null;
+      });
       handler('aiImage:configGet', () => aiImageConfig.getSettings());
       handler(
         'aiImage:configSave',

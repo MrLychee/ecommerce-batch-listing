@@ -16,6 +16,7 @@ import {
 } from './taobao-publish';
 import type { BackendCheck, Shop, ShopLoginEvent, Task, TaskStep } from '../../src/types';
 import type { PageFacts, PageRecovery, RecoveryResult } from '../agent-service';
+import type { CategoryAttributeAgent } from '../category-attribute-agent';
 
 // 淘宝登录页与工作台、发品页是不同来源；都属于该平台后台。
 const TAOBAO_TRUSTED_ORIGINS = [
@@ -47,6 +48,7 @@ export class TaobaoAdapter {
   constructor(
     private directory: string,
     private decrypt: (shop: Shop) => Promise<string>,
+    private categoryAgent?: CategoryAttributeAgent,
   ) {}
 
   private guard() {
@@ -122,6 +124,7 @@ export class TaobaoAdapter {
       step: (name, work, stage) => this.context.step(name, work, stage),
       guard: () => this.guard(),
       check: (key, status, message) => this.setCheck(key, status, message),
+      categoryAgent: this.categoryAgent,
     };
   }
 

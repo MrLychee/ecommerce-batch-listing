@@ -589,6 +589,12 @@ export function installDevBrowserShim(): void {
         { id: 'deepseek-chat', imageGen: false, referenceEdit: false, vision: false },
       ],
     }),
+    categoryRecipesList: async () => [],
+    categoryRecipeDetail: async () => null,
+    categoryRecipeSetStatus: async () => [],
+    categoryRecipeDelete: async () => [],
+    categoryRecipeExport: async () => null,
+    categoryRecipeImport: async () => null,
     categoryListProfiles: async () => [],
     categoryDeleteProfile: async () => [],
     categoryProbeAndAdapt: async (input) => ({

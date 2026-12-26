@@ -424,6 +424,8 @@ export type AgentConfig = {
   model: string;
   keySaved: boolean;
   updatedAt?: string;
+  autoAdaptNewCategory?: boolean;
+  autoActivateVerified?: boolean;
   autoDiagnose?: boolean;
   autoReadPage?: boolean;
   autoRecover?: boolean;
@@ -433,9 +435,45 @@ export type AgentConfigInput = {
   model: string;
   apiKey: string;
   clearKey?: boolean;
+  autoAdaptNewCategory?: boolean;
+  autoActivateVerified?: boolean;
   autoDiagnose?: boolean;
   autoReadPage?: boolean;
   autoRecover?: boolean;
+};
+export type CategoryRecipeStatus = 'candidate' | 'verified' | 'active';
+export type CategoryRecipeSummary = {
+  platform: PlatformId;
+  categoryKey: string;
+  categoryPath: string;
+  status: CategoryRecipeStatus;
+  verified: boolean;
+  updatedAt: string;
+  verifiedAt?: string;
+  activatedAt?: string;
+  model?: string;
+  fieldAliasCount: number;
+  optionAliasCount: number;
+  extractorCount: number;
+  safeDefaultCount: number;
+  manualRequired: string[];
+};
+export type CategoryRecipeDetail = {
+  platform: PlatformId;
+  categoryKey: string;
+  categoryPath: string;
+  status: CategoryRecipeStatus;
+  fieldAliases: Record<string, string>;
+  optionAliases: Record<string, Record<string, string>>;
+  extractors: Array<{
+    targetProp: string;
+    source: 'title' | 'spec' | 'title+spec';
+    regex: string;
+    group?: number;
+    template?: string;
+  }>;
+  safeDefaults: Record<string, string>;
+  manualRequired: string[];
 };
 export type AgentAction = 'edit_product' | 'resume' | 'readback' | 'manual';
 export type AgentProposal = { action: AgentAction; reason: string; evidence: string[] };
@@ -794,6 +832,28 @@ export interface DesktopApi {
   saveAgentConfig(input: AgentConfigInput): Promise<AgentConfig>;
   testAgentConfig(input: AgentConfigInput): Promise<{ model: string; durationMs: number }>;
   probeAgentModels(input: AgentConfigInput): Promise<ModelProbeResult>;
+  categoryRecipesList(): Promise<CategoryRecipeSummary[]>;
+  categoryRecipeDetail(input: {
+    platform: PlatformId;
+    categoryKey: string;
+  }): Promise<CategoryRecipeDetail | null>;
+  categoryRecipeSetStatus(input: {
+    platform: PlatformId;
+    categoryKey: string;
+    status: 'verified' | 'active';
+  }): Promise<CategoryRecipeSummary[]>;
+  categoryRecipeDelete(input: {
+    platform: PlatformId;
+    categoryKey: string;
+  }): Promise<CategoryRecipeSummary[]>;
+  categoryRecipeExport(input: {
+    platform: PlatformId;
+    categoryKey: string;
+  }): Promise<{ path: string } | null>;
+  categoryRecipeImport(): Promise<{
+    imported: CategoryRecipeSummary;
+    list: CategoryRecipeSummary[];
+  } | null>;
   diagnoseTask(input: { id: string; includePage: boolean }): Promise<Workspace>;
   confirmAgentAction(input: {
     id: string;
